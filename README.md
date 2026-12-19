@@ -1,0 +1,144 @@
+# Trading Strategy Research and Execution for the Munich Quant Championship
+
+**Private · offline · before practice.** Can a rule selected in 60 minutes survive
+costs and execution constraints on an unseen path? The first decision is which
+apparent effects are still tradable by the time an order can fill. Jimmy owns
+the selection and deployment. Codex wrote the initial offline tools and tests.
+No official History, live result or client integration is included.
+
+## Start here
+
+From this directory, use Python 3.10+ with the standard library. No install,
+network, keys or platform actions. Tested locally with Python 3.13.
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 -m mq.rehearse
+```
+
+Keep [the checklist](OPERATOR.md) visible. This local working copy also has
+a [schedule](private/PLAN.md), [ledger](private/QUALIFIER.md) and
+[practice draft](private/practice/before.md) outside Git. View the organizer
+video before practice. Practice was still unused when this kit was prepared.
+
+## What the rehearsal proves
+
+[mq/replay.py](mq/replay.py) owns the five synthetic marks and a toy sign rule.
+An hour is a simulated bar. Mark prior holdings, execute the instruction from
+one bar ago, charge costs, then observe this hour's news sign and decide.
+Positive targets request long, zero flat, negative short. Repeated signs hold.
+
+| Hour | Seen at decision | Assumed fill at this close | Gross change | Cost | End equity |
+|---|---|---|---:|---:|---:|
+| 0 | 100, positive → long | none | 0 | 0 | 1000.00 |
+| 1 | 110, neutral → exit | buy 1 | 0 | 1.10 | 998.90 |
+| 2 | 112, neutral → flat | sell 1 | +2 | 1.12 | 999.78 |
+| 3–4 | 109, neutral → flat | none | 0 each | 0 | 999.78 |
+
+At entry, floor(20% × 1000 / 110) gives one lot. No position earned the
+100 → 110 move. Two fills make one completed trade. At an invented 100 bp per
+side the net is −0.22. Delaying both fills one more bar gives 109 − 112 −
+1.12 − 1.09 = −5.21. There are only four returns. This is an accounting test.
+
+**Local assumptions.** Config sets delay (at least one bar), equity, exposure,
+lot size, cap and cost. Full fills at the reference close, sizing at fill time,
+a linear fee, no spread beyond it and no forced terminal liquidation are
+provisional. No flips, partial fills, scale-ins or intrabar orders are modeled.
+A position still open at the end contributes marks and zero closes. Change
+the model only after checking the client. No length of official history or
+number of simulated live hours has been assumed.
+
+## Score the right objective
+
+Rules below come from the supplied muniQuant Championship 2026/27 Qualifier
+guide. [mq/scoring.py](mq/scoring.py) implements page 3.
+
+- **Pages 1–2.** One unscored practice, then 14 one-shot challenges. Only
+  live results score. Starting the 60-minute analysis commits the team to
+  automatic live trading for about 17 minutes. One challenge runs at a time.
+- **Page 3.** Supply initial equity and every net hourly mark, including flat
+  hours. Compute E[h]/E[h−1] − 1, then mean / sample SD × √(252 × 12).
+  Cap SR to [−10, 10]. A completed trade opens, spans at least one hourly bar
+  and closes. Distinguish order messages, fills and completed positions.
+- **Page 3.** For one challenge, exclude unranked, inactive, member and insider
+  teams. Use the remaining teams with at least eight completed trades, or
+  all remaining teams if none reach eight. For extrema L and H, clip
+  1 + 99 × (SR − L)/(H − L) to [1, 100]. Use 50 when H = L.
+  Multiply by min(1, trades/8) and round to cents. Zero trades scores zero.
+- **Pages 2–3.** Official points are finalized after the deadline. Sum the best
+  11 of 14 (maximum 1,100), then use those eleven summed returns to break ties.
+  Pass only settled scores to `best_eleven`. Use `None` for an actual miss,
+  never for pending results. Preserve dropped runs for research evaluation.
+
+**Unspecified.** Undefined Sharpe (short path or constant returns) and missing
+benchmark data raise `Unspecified`. Half-cent ties use local half-up rounding.
+The guide does not specify benchmark precision. Use unrounded SR where known.
+The scorer withholds the return tie-break if tied scores across the cutoff
+could change it or if fewer than eleven returns exist. It sums available
+points in the latter case. Treat this as a reconstruction pending confirmation.
+
+### When to pay for more trades
+
+Hypothetical net SRs held fixed, with upper benchmark 3. These are independent
+of the five-mark toy path. Reproduce with the rehearsal command.
+
+| Field low | A · SR 2.5, five trades | B · SR 1, eight trades | Higher points |
+|---:|---:|---:|---|
+| −2 | 56.31 | 60.40 | B |
+| −1 | 54.77 | 50.50 | A |
+
+A can earn at most 62.50. Before rounding, the two formulas cross at L = −1.455
+for these inputs. Below that value B wins, within the unclipped range. The
+real field and both live SRs are unknown. Recheck after costs and one extra
+bar of delay. Under this toy model, alternating entry and exit from hour 0
+with one-hour latency needs marks through hour 16 to complete eight trades.
+Count actual nonoverlapping opportunities with time to exit once the live
+horizon is known. Avoid assuming eight orders or eight fills will suffice.
+
+## During an attempt
+
+1. Use the prepared practice draft. For each new scored slot run
+   `python3 -m mq.journal new c01` before Start, substituting c01 through c14.
+   Edit only the blanks in `private/<slot>/before.md`. Use a version that
+   identifies saved source, the exact nonsecret settings, and a local data
+   identifier. Keep private source and the downloaded History in separate
+   private subfolders. Never put credentials in these files.
+2. Compare the simple baseline and the best candidate on chronologically
+   later observations. Count dates for calendar effects, check news decay
+   through first fill, and stress cost and delay for price patterns. Record
+   variants tried and the data used to select them. Use this short table.
+
+| Candidate | Rationale | Later net evidence | Expected closes | Costs | Main objection | Decision |
+|---|---|---|---|---|---|---|
+| Baseline | | | | | | |
+| Challenger | | | | | | |
+
+3. After smoke testing, run `python3 -m mq.journal freeze practice` before
+   live, substituting the slot. Check `frozen.md`. If a change is necessary,
+   preserve the original and record actual deployment and reason afterward.
+   If the forecast is missed, mark it missing in the ledger. Never backdate.
+4. Edit `after.md`, run `python3 -m mq.journal finish practice` for the slot,
+   and update the ledger. Snapshots are exclusive-create, read-only and
+   UTC-stamped by this Mac. They document sequence without external attestation.
+   Keep one lesson per attempt and identify Jimmy's contribution.
+
+## Evidence still needed
+
+**History, after Jimmy starts (p. 2).** Inspect AI_BOT_GUIDE.md, template,
+Python client and data first. Establish actual span, bar clock, news availability,
+missing times, fees, lots, exposure rounding, limits, callbacks and exit rules.
+One bot initially. All bots share capital and the order limit.
+
+**Practice observations (pp. 2–4).** Check green and Active, first intended
+action vs fill time, lot conversion, costs, rejected orders, actual final position,
+reported trade count and available equity marks. Reconstruct return and SR
+where supported, documenting residuals and missing data. Discrepancies come
+before fine strategy comparisons. Agree intervention triggers in advance,
+such as unexpected direction, excess lots, repeated rejects or a failed close.
+
+**Fair play (p. 4).** Jimmy controls access, keys, Start and activation. Keep
+all secrets out of commands, chat, logs, images, notebooks and Git. Use only
+authorized data and the documented client. Through the deadline never share
+live paths or headlines with other teams or use theirs, even for finished
+challenges. Never bypass controls. Keep the repo local and private pending
+permission and Jimmy's review. Recheck separate final rules if invited.

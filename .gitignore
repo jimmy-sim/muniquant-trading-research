@@ -1,0 +1,23 @@
+# Default deny. Keep only reviewed research sources, tests and instructions.
+*
+!/.gitignore
+!/README.md
+!/OPERATOR.md
+!/mq/
+!/mq/__init__.py
+!/mq/scoring.py
+!/mq/replay.py
+!/mq/rehearse.py
+!/mq/journal.py
+!/tests/
+!/tests/test_scoring.py
+!/tests/test_replay.py
+!/tests/test_journal.py
+/private/
+/History/
+*.zip
+*.env*
+*.key
+*.pem
+*.log
+__pycache__/
