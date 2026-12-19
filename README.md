@@ -18,8 +18,32 @@ python3 -m mq.rehearse
 
 Keep [the checklist](OPERATOR.md) visible. This local working copy also has
 a [schedule](private/PLAN.md), [ledger](private/QUALIFIER.md) and
-[practice draft](private/practice/before.md) outside Git. View the organizer
-video before practice. Practice was still unused when this kit was prepared.
+[practice draft](private/practice/before.md) outside Git. Jimmy completed the
+organizer video on Dec 18. Practice was still unused at the last status check.
+
+## What the onboarding video adds
+
+- **Research overview.** The organizers deliberately embed effects in the
+  synthetic market and permit AI help with analysis and implementation.
+  Spend the first research pass testing a specific effect after costs. Jimmy
+  chooses the strategy and parameters. Low-latency infrastructure can wait.
+- **Challenge selection.** Unlocked challenges can be played in any order.
+  The schedule uses release order for convenience.
+- **History walkthrough.** Expect hourly prices, daily prices and timestamped
+  news. Inspect the actual files for each challenge. The video points to
+  `AI_BOT_GUIDE.md` for field definitions, order timing, fees, sizing, trading
+  limits and launch instructions. It gives no specific fill delay or fee rate.
+- **Bot and account walkthrough.** Creating a bot registers it. Its code runs
+  on the Mac. Check green and Active separately. Use My account for equity and
+  position and History for fills. Use the PDF's full trade definition (p. 3).
+
+**First timing check, our research rule.** Match features by when the bot could
+know them. A daily row stamped with today's date may include a closing price
+still in the future at an hourly decision. Use the last confirmed completed
+daily bar until the guide establishes what is visible. For news, distinguish
+publication, first observation, first possible fill and exit. Measure the
+return from the executable entry. Flag ambiguous same-timestamp events and
+stress one bar later. Treat unavailable timing information as unknown.
 
 ## What the rehearsal proves
 
