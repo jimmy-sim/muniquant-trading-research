@@ -21,3 +21,10 @@
 *.pem
 *.log
 __pycache__/
+!/Flight.command
+!/FLIGHT.txt
+!/mq/flight.py
+!/training/
+!/training/my_trade.py
+!/training/solution.txt
+!/tests/test_flight.py

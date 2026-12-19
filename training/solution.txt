@@ -1,0 +1,15 @@
+Worked example for the optional coding task
+
+def net_bp(moves, exit_hour):
+    growth = 1.0
+    for move in moves[1:exit_hour]:
+        growth *= 1 + move / 10_000
+    return (growth - 1) * 10_000 - 20
+
+moves[0] is H1. Entry comes after that move. With exit_hour = 3,
+moves[1:3] includes the moves during H2 and H3. Each basis point is
+0.0001. Subtract 20 bp once because the fee is on entry notional.
+
+To audit your result, go long at 100, earn +1% then lose 1%.
+Your gross value becomes 100 × 1.01 × 0.99 = 99.99. You lose 1 bp
+before the fee and 21 bp after it. Adding the two moves misses 1 bp.

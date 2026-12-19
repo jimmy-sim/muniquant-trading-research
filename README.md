@@ -21,6 +21,17 @@ a [schedule](private/PLAN.md), [ledger](private/QUALIFIER.md) and
 [practice draft](private/practice/before.md) outside Git. Jimmy completed the
 organizer video on Dec 18. Practice was still unused at the last status check.
 
+## Flight exercise
+
+[Offline worksheet](FLIGHT.txt) · Run `python3 -m mq.flight` or double-click
+`Flight.command` in Finder. The first run prepares an original 120-event
+history and a coding exercise in `private/flight`. Edit your copy there.
+The simulator uses its own implementation. The frozen decision records the
+seed for ten new days. Menu 4 repeats that path. This is separate from the
+qualifier ledger and never touches the official account or practice slot.
+The two field ranges are illustrative. The sample generator is designed for
+teaching, with deliberately calibrated historical means.
+
 ## What the onboarding video adds
 
 - **Research overview.** The organizers deliberately embed effects in the

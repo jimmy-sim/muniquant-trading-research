@@ -1,0 +1,88 @@
+MUNICH QUANT CHAMPIONSHIP    /    OFFLINE REHEARSAL
+One news strategy, one decision, one debrief                 45–60 min
+
+START
+In Finder, double-click Flight.command beside this file. Or paste this
+one line into Terminal on your Mac, even with Wi-Fi off.
+
+cd ~/Documents/Codex/2026-12-18/new-chat-2/outputs/muniquant-offline && python3 -m mq.flight
+
+No chat, account, packages, keys or internet required. Use Q between
+steps. Relaunch to resume after saving. Draft answers typed during
+an unfinished step are lost if you quit. Never enter credentials.
+The simulated challenge is fictional and uses no qualifier attempt.
+
+01   THINK ON PAPER                                            5 min
+
+You see positive earnings news at the start of each synthetic day.
+Average individual hourly returns across 120 events are +120, +35,
++10 and −8 basis points for H1 through H4. A basis point is 0.01%.
+Enter at the end of H1. A round trip costs 20 bp.
+
+• Approximate net bp for exits at the end of H2, H3 and H4.
+• Why might buying at publication overstate the edge?
+• Which exit would you investigate? Write down one falsifier.
+• Bonus scoring question. Compare SR 2.5 with five completed trades
+  against SR 1.0 with eight, assuming benchmark Sharpes −2 and 3.
+
+Choose 1 to check your reasoning after answering.
+
+02   WRITE THE RETURN FUNCTION                         optional 15 min
+
+Open private/flight/my_trade.py in your code editor. Replace the
+return None line with your implementation. In a second Terminal run
+
+cd ~/Documents/Codex/2026-12-18/new-chat-2/outputs/muniquant-offline
+python3 private/flight/my_trade.py
+
+Pass five checks and match the later-period means in menu 2.
+If stuck, append --solution to the second command. It only displays
+a worked answer. Your own code is separate from the built-in simulator.
+
+03   CHOOSE A RULE                                            15 min
+
+Choose 2. History has 120 invented days in chronological order, one
+positive earnings event per day. Guidance status is visible at the
+headline. H1–H5 are realized afterward, never available at the signal.
+The last 40 days help selection. Their data also entered the original
+120-event averages, so only the upcoming ten days are fresh.
+
+Compare A–C (every event, different exits), D (raised guidance only)
+and F (flat). Use the table to see what happens if you remove the best
+event, pay 10 bp extra, or fill both orders one hour later. Check the
+dispersion as well as the mean. Decide whether any edge is credible.
+
+The next ten days have exactly five guidance raises. The round-trip
+count matters. Apply the trade factor to eligible closes on that path,
+not to the 40-day history. A flat day stays in the Sharpe denominator.
+Each day has 12 hours. Trade at full starting equity for the day, no
+leverage or lot rounding. Pay one 20 bp fee on entry notional at exit.
+These are teaching assumptions. Actual execution still needs practice.
+
+04   COMMIT BEFORE LOOKING                                     5 min
+
+Choose 3. State the evidence, prediction, strongest rejected alternative
+and falsifier in your own words. Type FREEZE only when ready. This saves
+one UTC-stamped decision with a random seed. You can cancel before saving.
+The reveal always uses that seed. A frozen choice cannot be overwritten
+by the drill. No official data, positions or scoring are involved.
+
+05   DEBRIEF                                                  10 min
+
+Choose 4. Read your starred result first. Which part surprised you?
+Did the trade factor, fees, signal timing or a few events matter?
+Choose 5. Record one lesson and one thing the small sample cannot settle.
+All files stay in private/flight. After landing, ask me to review your
+decision.json, review.txt and lesson.txt. Never share personal access links.
+
+SHORT VERSION    20 min
+Do 01, 03 and 04, then reveal and write a one-sentence lesson. Skip
+coding if tired. Count actual research and trade-review time once.
+Keep cold probability separate. Leave the official practice for a stable
+two-hour block after travel.
+
+NO TERMINAL?    Paper exercise
+Do 01. Write a paired test comparing the H2 and H3 exits on the same
+events, explain how you would check the effect of a one-hour delay, and
+write down what would make you walk away. Check solution.txt for the
+compounding example. The one-screen OPERATOR.md works offline too.
