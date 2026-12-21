@@ -71,10 +71,20 @@ def marks(days):
     return (days[0].prices[0], *(x for d in days for x in d.prices[1:]))
 
 
-def run(prices, plan, delays=0, market=Market()):
+def hourly_sharpe(returns):
+    """Same sample standard deviation and cap as the Decimal scorer."""
+    n = len(returns)
+    mean = math.fsum(returns) / n
+    sigma = math.sqrt(math.fsum((r - mean) ** 2 for r in returns) / (n - 1))
+    return max(-10, min(10, mean / sigma * math.sqrt(252 * HOURS))) if sigma else None
+
+
+def run(prices, plan, delays=0, market=Market(), *, before_fill=False):
     """Plan items are (first eligible return index, target). One slot at open
-    and optionally another at noon per date. A fill at index t earns return t
-    onward and incurs its cost on the mark ending return t-1.
+    and optionally one at noon or 14:00 per date. A fill at index t earns
+    return t onward. By default its cost enters the mark ending return t-1.
+    before_fill changes only the observation clock for equity and drawdown.
+    The fill, exposure limit checks and actual cash ledger stay unchanged.
     """
     n = len(prices) - 1
     if n < 2 * HOURS or n % HOURS:
@@ -88,25 +98,30 @@ def run(prices, plan, delays=0, market=Market()):
     targets = {}
     prev = -1
     want = 0
+    later_days = set()
     for slot, target in plan:
-        day, offset = divmod(slot, HOURS)
         if (type(target) is not int or type(slot) is not int or slot <= prev or
-                offset not in (0, 4) or slot > n - HOURS or (slot == n - HOURS and target)):
+                slot % HOURS not in (0, 4, 6) or slot > n - HOURS or (slot == n - HOURS and target)):
             raise ValueError("Check decision time, whole lots and final-day reserve")
+        day, offset = divmod(slot, HOURS)
+        if offset:
+            if day in later_days:
+                raise ValueError("Only one intraday decision per date is modeled")
+            later_days.add(day)
         prev = slot
         if want == target:
             continue
         # Before the first tick there is no live order. Later opening
         # decisions can trade at the preceding session's closing mark.
         when = max(1, slot) + delays[2 * day + int(bool(offset))]
-        if when in targets:
-            raise Infeasible("Delayed actions coincide")
+        if targets and when <= next(reversed(targets)):
+            raise Infeasible("Delayed actions coincide or change order")
         targets[when] = target
         want = target
     if want:
         raise ValueError("Plan must include a flat exit before the last day")
 
-    capital = peak = market.initial
+    capital = peak = observed = market.initial
     lot = peak_lots = active = 0
     cost = dd = exposure = running = 0.0
     returns = []
@@ -119,6 +134,8 @@ def run(prices, plan, delays=0, market=Market()):
             active += 1
             move = (price - prices[t - 1]) * lot * market.tonnes
             running += move
+        if before_fill:
+            mark = capital + move
         if t in targets:
             new = targets[t]
             delta = abs(new - lot)
@@ -144,22 +161,25 @@ def run(prices, plan, delays=0, market=Market()):
                 running -= fee
             lot = new
             peak_lots = max(peak_lots, abs(new))
-        returns.append(move / capital)
+        if before_fill:
+            returns.append((mark - observed) / observed)
+            observed = mark
+        else:
+            returns.append(move / capital)
         capital += move
-        if capital <= 0:
+        if not before_fill:
+            observed = capital
+        if capital <= 0 or observed <= 0:
             raise Infeasible("Nonpositive equity")
         if lot:
             exposure = max(exposure, abs(lot) * price * market.tonnes / capital)
-        peak = max(peak, capital)
-        dd = max(dd, 1 - capital / peak)
+        peak = max(peak, observed)
+        dd = max(dd, 1 - observed / peak)
     trades = longs + shorts
     net = capital - market.initial
     if lot or not math.isclose(sum(trades), net, abs_tol=1e-5):
         raise ArithmeticError("Trade ledger differs from hourly P&L")
-    # Float implementation for repeated simulations. Tested against the Decimal scorer.
-    mean = math.fsum(returns) / n
-    sigma = math.sqrt(math.fsum((r - mean) ** 2 for r in returns) / (n - 1))
-    sr = max(-10, min(10, mean / sigma * math.sqrt(252 * HOURS))) if sigma else None
+    sr = hourly_sharpe(returns)
     return Run(sr, net * 100 / market.initial, cost, 100 * dd, 100 * exposure,
                len(targets), len(trades), sum(t > 0 for t in trades), len(longs),
                sum(longs), sum(shorts), (net - max(trades, default=0)) * 100 / market.initial,
@@ -168,9 +188,11 @@ def run(prices, plan, delays=0, market=Market()):
 
 def timing_summary(runs):
     """Report one actual median-SR path and separate timing quantiles."""
-    rows = sorted(runs, key=lambda r: r.sr if r.sr is not None else -math.inf)
+    order = sorted(range(len(runs)), key=lambda i: runs[i].sr if runs[i].sr is not None else -math.inf)
+    rows = [runs[i] for i in order]
     middle = rows[len(rows) // 2]
     result = {k: v for k, v in vars(middle).items() if k != "returns"}
+    result["sample_index"] = order[len(order) // 2]
     result["sr_p10"] = rows[(len(rows) - 1) // 10].sr
     result["sr_p90"] = rows[9 * (len(rows) - 1) // 10].sr
     result["points"] = [median(x) for x in zip(*(r.scenarios() for r in rows))]

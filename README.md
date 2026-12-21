@@ -22,6 +22,11 @@ a [schedule](private/PLAN.md), [ledger](private/QUALIFIER.md),
 [practice debrief](private/practice/debrief.md) and
 [execution review](private/latency/README.md) outside Git.
 
+After every round, Codex independently [reviews the evidence](RESEARCH.md#between-attempts),
+implements useful offline fixes and verifies them before recommending another
+Start. A successful run still needs a review. Jimmy chooses the live rule and
+controls Start, credentials, activation and any emergency close.
+
 For a new round, follow [the research procedure](RESEARCH.md). The new
 replay checks all hourly bars, compares delayed fills, records a shortlist
 and withholds performance on the last block until a separate command.

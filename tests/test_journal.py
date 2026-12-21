@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mq.journal import AFTER, BEFORE, journal
+from mq.journal import AFTER, BEFORE, REVIEW, journal
 
 
 class JournalTests(unittest.TestCase):
@@ -11,6 +11,21 @@ class JournalTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.draft = journal("new", "practice", self.root)
+
+    def test_review_preserves_a_separate_record_and_leaves_trading_draft_alone(self):
+        draft = self.draft.parent / "review.md"
+        self.assertEqual(draft.read_text(), REVIEW)
+        with self.assertRaises(ValueError):
+            journal("review", "practice", self.root)
+        draft.write_text(REVIEW.replace("___", "checked offline"))
+        review = journal("review", "practice", self.root)
+        self.assertEqual(review.name, "reviewed.md")
+        self.assertIn("+00:00", review.read_text())
+        self.assertFalse(review.stat().st_mode & 0o222)
+        self.assertEqual(self.draft.read_text(), BEFORE)
+        self.assertFalse((self.draft.parent / "frozen.md").exists())
+        with self.assertRaises(FileExistsError):
+            journal("review", "practice", self.root)
 
     def test_separate_timestamped_snapshots_and_no_overwrite(self):
         self.draft.write_text(BEFORE.replace("___", "example value"))

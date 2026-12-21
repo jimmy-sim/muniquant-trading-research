@@ -10,9 +10,9 @@ from pathlib import Path
 from statistics import median
 
 from . import backtest, history, scoring, signals
-from .backtest import FIELDS, Infeasible, Market, Timing, marks, run, timing_summary
+from .backtest import FIELDS, Infeasible, Market, Timing, hourly_sharpe, marks, run, timing_summary
 from .history import fixture, read_history
-from .signals import Rule, build, categories, correlation, family
+from .signals import SCHEDULES, Rule, build, categories, correlation, family, frequent_agreement
 
 CONTROL = Rule("streak3")
 PAIR = Rule("streak3", other="sma20", weight=2)
@@ -48,20 +48,33 @@ def timing_draws(timing, horizon, draws, seed):
     return [timing.draw(horizon, rng.getrandbits(64)) for _ in range(draws)]
 
 
+def target_days(plan):
+    return len({slot // history.HOURS for slot, target in plan if target})
+
+
 def evaluate(rule, features, start, prices, samples):
     horizon = (len(prices) - 1) // history.HOURS
     plan = rule.plan(features, start, start + horizon)
     immediate = run(prices, plan)
-    result = timing_summary([run(prices, plan, delay) for delay in samples])
+    runs = [run(prices, plan, delay) for delay in samples]
+    result = timing_summary(runs)
+    # Same realized timing path, including the same opening delay, in every column.
+    idx = result["sample_index"]
+    before = run(prices, plan, samples[idx], before_fill=True)
+    result["before_sr"] = before.sr
+    result["before_first_tick_sr"] = hourly_sharpe(before.returns[1:])
+    result["after_first_tick_sr"] = hourly_sharpe(runs[idx].returns[1:])
     result["lag_sr"] = [immediate.sr] + [run(prices, plan, lag).sr for lag in (1, 2, 3)]
     result["double_cost_sr"] = run(prices, plan, market=replace(Market(), cost_bp=5)).sr
-    result["target_days"] = sum(bool(s) for _, s in plan)
+    result["target_days"] = target_days(plan)
     return result
 
 
 def discover(training, horizon, cats):
     """Study discovery only. Windows have independent initial capital and state."""
-    features = build(training, cats)
+    support = frequent_agreement(training, cats)
+    agreement = next(iter(support), "")
+    features = build(training, cats, agreement)
     starts = list(reversed(range(len(training) - horizon, 19, -horizon)))
     blocks = [(i, marks(training[i:i + horizon])) for i in starts]
     rows, paths, failed = {}, {}, {}
@@ -72,7 +85,7 @@ def discover(training, horizon, cats):
                 runs = [run(p, rule.plan(features, i, i + horizon)) for i, p in blocks]
                 rows[rule] = [dict(sr=r.sr, orders=r.orders, closes=r.closes,
                                    points=r.scenarios(), net_pct=r.net_pct,
-                                   target_days=sum(bool(s) for _, s in rule.plan(features, i, i + horizon)))
+                                   target_days=target_days(rule.plan(features, i, i + horizon)))
                               for r, (i, _) in zip(runs, blocks)]
                 paths[rule] = tuple(v for r in runs for v in r.returns)
             except Infeasible as err:
@@ -87,9 +100,16 @@ def discover(training, horizon, cats):
         selected.extend(group[:2])
     # The two reference rules are comparisons, never live defaults.
     selected += [CONTROL, Rule("sma20"), PAIR]
-    for r in [r for r in viable if not r.noon][:2] + [CONTROL]:
+    daily = [r for r in viable if not r.noon and not r.paired]
+    for r in daily[:2] + [CONTROL]:
         selected.extend(replace(r, exit=x) for x in ("hold1", "hold2", "max2", "long", "short"))
-    candidates = [r for r in viable if not r.noon and median(
+    # Fix one ordinary daily leader and one agreement direction using discovery
+    # only. Keep the one-lot control with every time-of-day experiment.
+    schedule_bases = daily[:1] + [r for r in viable if r.paired][:1]
+    for base in schedule_bases:
+        selected.append(base)
+        selected.extend(replace(base, exit=style) for style in SCHEDULES)
+    candidates = [r for r in daily if median(
         x["sr"] if x["sr"] is not None else -11 for x in rows[r]) > 0][:8]
     correlations = []
     if candidates:
@@ -107,12 +127,13 @@ def discover(training, horizon, cats):
                                  rho=correlation(paths[CONTROL], paths[Rule("sma20")])))
     record = dict(blocks=[date_span(training[i:i + horizon]) for i in starts],
                   results={r.label: rows[r] for r in ordered}, rejected=failed,
-                  correlations=correlations)
+                  correlations=correlations, agreement=agreement, agreement_dates=support,
+                  schedule_bases=[r.label for r in schedule_bases])
     return list(dict.fromkeys(selected)), record
 
 
-def compare(days, rules, starts, cats, timing, horizon, draws):
-    features = build(days, cats)
+def compare(days, rules, starts, cats, timing, horizon, draws, agreement=""):
+    features = build(days, cats, agreement)
     windows = [(i, marks(days[i:i + horizon]), timing_draws(timing, horizon, draws, SEED + i))
                for i in starts]
     results, failed = {}, {}
@@ -126,6 +147,23 @@ def compare(days, rules, starts, cats, timing, horizon, draws):
                 results=results, rejected=failed)
 
 
+def finalists(distinct, active):
+    """Keep the two distinct leaders and their exact unscaled controls.
+
+    A control that happened to send the same validation orders as a different
+    rule still needs its own name and features on the final block.
+    """
+    shortlist = list(distinct[:2])
+    for rule in shortlist.copy():
+        if rule.exit in SCHEDULES:
+            base = replace(rule, exit="signal")
+            if base in active and base not in shortlist:
+                shortlist.append(base)
+    if CONTROL in distinct and CONTROL not in shortlist:
+        shortlist.append(CONTROL)
+    return shortlist
+
+
 def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     if horizon < 3 or len(data.days) < horizon * 5 + 20:
         raise ValueError("Need 20 warmup days, two discovery blocks, two validations and one holdout")
@@ -135,7 +173,8 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     training = earlier[:cut]
     cats = categories(training)
     rules, discovery = discover(training, horizon, cats)
-    validation = compare(earlier, rules, [cut, cut + horizon], cats, timing, horizon, draws)
+    agreement = discovery["agreement"]
+    validation = compare(earlier, rules, [cut, cut + horizon], cats, timing, horizon, draws, agreement)
     valid = validation["results"]
     ordered = sorted((r for r in rules if r.label in valid),
                      key=lambda r: summary_key(valid[r.label]), reverse=True)
@@ -144,7 +183,7 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
         raise ValueError("No feasible active candidates in later windows")
     # Compare actual changes of target over both validation blocks. Two
     # different explanations for the same orders are not independent evidence.
-    features = build(earlier, cats)
+    features = build(earlier, cats, agreement)
     distinct, aliases = {}, {}
     for rule in active:
         changes = []
@@ -160,11 +199,9 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
         else:
             distinct[key] = rule
     validation["same_plan"] = aliases
-    shortlist = list(distinct.values())[:2]
-    if CONTROL in active and CONTROL.label not in aliases and CONTROL not in shortlist:
-        shortlist.append(CONTROL)
+    shortlist = finalists(list(distinct.values()), active)
     tried = set(discovery["results"]) | set(discovery["rejected"]) | {r.label for r in rules}
-    return dict(version=1, code=code_id(), history=data.digest, days=len(data.days),
+    return dict(version=2, code=code_id(), history=data.digest, days=len(data.days),
                 pending_news=data.pending, horizon=horizon, draws=draws, seed=SEED,
                 timing=asdict(timing), market=asdict(Market()), fields=FIELDS,
                 categories=cats, tested=len(tried), discovery=discovery, validation=validation,
@@ -177,7 +214,7 @@ def reveal(data, frozen):
     h = frozen["horizon"]
     rules = [Rule(**x) for x in frozen["shortlist"]]
     check = compare(data.days, rules, [len(data.days) - h], frozen["categories"],
-                    Timing(**frozen["timing"]), h, frozen["draws"])
+                    Timing(**frozen["timing"]), h, frozen["draws"], frozen["discovery"]["agreement"])
     return dict(final=check, order=[r.label for r in rules])
 
 
@@ -209,7 +246,7 @@ def rationale(rule):
              "move3": "follow three-day change", "month_end": "last weekday", "month_start": "first weekday",
              "weekday": "weekday drift", "noon": "early news to close",
              "pre": "weekday pre-open event", "open": "news at open",
-             "boundary": "month-boundary pre-open event"}
+             "boundary": "month-boundary pre-open event", "agree": "opening sentiment agreement"}
 
     def describe(name, side):
         meaning = ideas[name.split(".")[0]]
@@ -220,7 +257,8 @@ def rationale(rule):
     desc = describe(rule.name, rule.side)
     if rule.other:
         return f"{rule.weight}× {desc} plus {describe(rule.other, rule.other_side)}"
-    exit_note = {"hold1": "one day", "hold2": "two days", "max2": "at most two days",
+    exit_note = {"morning": "08–14 only", "afternoon": "14–20 only", "staged": "one then two at 14",
+                 "hold1": "one day", "hold2": "two days", "max2": "at most two days",
                  "long": "long only", "short": "short only"}
     return desc if rule.exit == "signal" else desc + ", " + exit_note[rule.exit]
 
@@ -262,6 +300,29 @@ def report(record, final=None):
              "Points use hypothetical fields " + ", ".join(f"({a}, {b})" for a, b in FIELDS) + ".",
              "Ranking uses the lowest validation block average across these fields. See RESEARCH.md.", ""]
     lines.extend(decision_lines(record, final))
+    info = record["discovery"]
+    if info.get("agreement"):
+        name = info["agreement"]
+        dates = info["agreement_dates"][name]
+        lines.extend(["", f"Most frequent agreement in discovery · `{name}` on {dates} dates. "
+                      "One pair chosen by frequency. Day one flat for this family."])
+    if info.get("schedule_bases") and not final:
+        lines.extend(["", "## Same signal, different hours and size", "",
+                      "Compare the two validation windows in order. The daily rule is held at one lot "
+                      "while active. Morning and afternoon split at 14:00. Staged means one then two.",
+                      "", "| Rule | SR | Closes | Total orders | Total cost $ | Worst DD % | Review |",
+                      "|---|---:|---:|---:|---:|---:|---|"])
+        for base in info["schedule_bases"]:
+            for key in [base] + [base + "/" + x for x in SCHEDULES]:
+                if key not in part["results"]:
+                    continue
+                rows = part["results"][key]
+                sr = " / ".join(fmt(r["sr"]) for r in rows)
+                count = " / ".join(str(r["closes"]) for r in rows)
+                orders = sum(r["orders"] for r in rows)
+                cost = sum(r["costs"] for r in rows)
+                dd = max(r["drawdown_pct"] for r in rows)
+                lines.append(f"| `{key}` | {sr} | {count} | {orders} | {cost:.0f} | {dd:.2f} | {risks(rows)} |")
     order = final["order"] if final else record["order"]
     for name, reason in sorted(part["rejected"].items()):
         lines.append(f"- Excluded {name} because {reason}")
@@ -289,6 +350,18 @@ def report(record, final=None):
                 lines.append(f"| `{key}` | {r['orders']} | {r['long_count']} / {r['long_net']:.0f} | "
                              f"{r['closes'] - r['long_count']} / {r['short_net']:.0f} | {r['peak_lots']} "
                              f"| {r['exposure_pct']:.2f} | {r['target_days']} |")
+        if info.get("schedule_bases") is not None:
+            lines.extend(["", "Sharpe sensitivity on the same timing draw. The first column uses the default marks. "
+                          "The other columns test when the balance is sampled. Starting at the first tick "
+                          "removes the initial return from the calculation.", "",
+                          "| Rule | After fill, full | Before fill, full | After fill, first tick | Before fill, first tick |",
+                          "|---|---:|---:|---:|---:|"])
+            for key in chosen:
+                if key in part["results"]:
+                    r = part["results"][key][i]
+                    numbers = " | ".join("—" if r[x] is None else f"{r[x]:.4f}"
+                                         for x in ("sr", "before_sr", "after_first_tick_sr", "before_first_tick_sr"))
+                    lines.append(f"| `{key}` | {numbers} |")
     if not final:
         lines.extend(["", "## Discovery correlations of net hourly returns", ""])
         for pair in record["discovery"]["correlations"]:

@@ -8,10 +8,10 @@ from pathlib import Path
 
 from mq.backtest import Infeasible, Market, Timing, marks, run, timing_summary
 from mq.history import Day, Event, fixture, read_history
-from mq.research import (record_final, record_screen, report, screen,
-                         summary_key, timing_draws)
+from mq.research import (evaluate, finalists, record_final, record_screen, report, screen,
+                         summary_key, target_days, timing_draws)
 from mq.scoring import full_path_sharpe, points
-from mq.signals import Rule, build, categories, correlation, exits
+from mq.signals import Rule, build, categories, correlation, exits, frequent_agreement
 
 
 class HistoryTests(unittest.TestCase):
@@ -81,6 +81,47 @@ class HistoryTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_observation_clock_never_changes_account_or_fill(self):
+        prices = (100, 110, 112, *((112,) * 22))
+        plan = [(0, 1), (12, 0)]
+        post = run(prices, plan)
+        pre = run(prices, plan, before_fill=True)
+        # Enter at 110. The first sampled balance precedes the fee.
+        # Close at 112. The next hour shows that exit fee even while flat.
+        path = [1_000_000, 1_000_000] + [1000049.3125] * 11 + [1000048.6125] * 12
+        self.assertEqual((post.net_pct, post.costs, post.closes), (pre.net_pct, pre.costs, pre.closes))
+        self.assertEqual(pre.returns[0], 0)
+        self.assertAlmostEqual(pre.returns[1], 49.3125/1_000_000)
+        self.assertAlmostEqual(pre.returns[12], -.7/1000049.3125)
+        self.assertAlmostEqual(pre.sr, float(full_path_sharpe(path)))
+
+    def test_same_median_draw_for_sampling_diagnostics(self):
+        prices = marks(fixture(12).days)
+        samples = [(d,) * 24 for d in (0, 2, 1)]
+        features = {"x": [1, 1, 0, -1] * 3}
+        rule = Rule("x")
+        result = evaluate(rule, features, 0, prices, samples)
+        chosen = samples[result["sample_index"]]
+        plan = rule.plan(features, 0, 12)
+        self.assertEqual(result["sr"], sorted(run(prices, plan, d).sr for d in samples)[1])
+        self.assertEqual(result["sr"], run(prices, plan, chosen).sr)
+        self.assertEqual(result["before_sr"], run(prices, plan, chosen, before_fill=True).sr)
+
+    def test_two_pm_changes_only_subsequent_returns(self):
+        prices = tuple(range(100, 125))
+        f = {"x": [1, 1]}
+        # First live hour unavailable. Five morning moves, then six after 14.
+        for style, gross, count in (("signal", 275, 2), ("morning", 125, 2),
+                                    ("afternoon", 150, 2), ("staged", 425, 3)):
+            plan = Rule("x", exit=style).plan(f, 0, 2)
+            trade = run(prices, plan, market=Market(cost_bp=0))
+            self.assertEqual(target_days(plan), 1)
+            self.assertEqual((trade.long_net, trade.orders, trade.closes), (gross, count, 1))
+        with self.assertRaisesRegex(ValueError, "intraday"):
+            run(prices, [(4, 1), (6, 2), (12, 0)])
+        with self.assertRaisesRegex(Infeasible, "coincide"):
+            run(prices, [(0, 1), (4, 0)], (3, 0, 0, 0))
+
     def test_first_tick_cost_held_hours_and_decimal_reference(self):
         # The first 100 -> 110 is untradable. Enter at 110 and exit at 112.
         # 25 * 2 gross, both sides pay 2.5 bp. Flat hours still count.
@@ -155,6 +196,31 @@ class ReplayTests(unittest.TestCase):
 
 
 class SignalsTests(unittest.TestCase):
+    def test_agreement_requires_two_unique_eligible_votes(self):
+        a = Event(0, "A", .1, "after_close")
+        b = Event(0, "B", .9, "pre_open")
+        batches = [(a,b), (a,), (a,a,b), (a,replace(b,slot=1)), (a,replace(b,strength=-.9)),
+                   (a,replace(b,window="intraday")), (replace(a,strength=-.1),replace(b,strength=-.9))]
+        ds = [Day(date(2026, 1, 5), (100,) * 13, events) for events in batches]
+        self.assertEqual(frequent_agreement(ds, ["B","A"]), {"agree.A.B":2})
+        f = build(ds, ["A","B"], "agree.A.B")
+        self.assertEqual(f["agree.A.B"], [1,0,0,0,0,0,-1])
+        self.assertEqual(frequent_agreement(ds, ["A"]), {})
+
+    def test_agreement_tie_break_and_held_signal(self):
+        events = tuple(Event(0, x, .5, "pre_open") for x in "CBA")
+        ds = [Day(date(2026,1,5), (100,) * 13, events)]
+        self.assertEqual(next(iter(frequent_agreement(ds, ["C","B","A"]))), "agree.A.B")
+        f = {"agree.A.B":[1,1,1,-1,1]}
+        base = Rule("agree.A.B")
+        self.assertEqual(base.plan(f,0,5), [(0,0),(12,1),(24,1),(36,-1),(48,0)])
+        plan = replace(base, exit="staged").plan(f,0,5)
+        self.assertEqual(plan, [(0,0),(6,0),(12,1),(18,2),(24,1),(30,2),(36,-1),(42,-2),(48,0)])
+        r = run((100,)*61, plan)
+        self.assertEqual((r.closes, r.peak_lots, r.active_bars, target_days(plan)), (2,2,36,3))
+        self.assertEqual(r.costs, 10 * .625)
+        with self.assertRaises(ValueError):
+            replace(base,other="y").plan(f,0,5)
     def test_causal_closes_and_executable_news(self):
         ds = [Day(date(2026, 1, i), (100, *((101,) * 12))) for i in range(5, 10)]
         ds[3] = replace(ds[3], prices=(100,) * 13, events=(
@@ -213,6 +279,31 @@ class SelectionTests(unittest.TestCase):
         self.assertGreater(self.record["tested"], len(self.record["order"]))
         for item in self.record["shortlist"]:
             self.assertNotIn(Rule(**item).label, self.record["validation"]["same_plan"])
+
+    def test_sizing_comparator_survives_weak_rank_or_equivalent_validation(self):
+        single = Rule("agree.A.B")
+        pm = replace(single, exit="afternoon")
+        staged = replace(single, exit="staged")
+        distinct = [pm, staged, Rule("sma20"), Rule("streak3")]
+        self.assertEqual(finalists(distinct, distinct + [single]),
+                         [pm, staged, single, Rule("streak3")])
+        self.assertEqual(finalists([staged, single], [staged, single]), [staged, single])
+
+    def test_pair_selected_by_discovery_alone(self):
+        def with_pair(day, names):
+            events = tuple(Event(0, x, .7, "pre_open") for x in names)
+            return replace(day, events=events)
+        # Only 3 training dates with A+B, versus 40 C+D in validation.
+        days = tuple(with_pair(d, "AB" if i in (23,42,63) else "CD" if i>=80 else "")
+                     for i,d in enumerate(self.data.days))
+        x = screen(replace(self.data, days=days), self.timing, 20, 3)
+        self.assertEqual(x["discovery"]["agreement_dates"], {"agree.A.B":3})
+        self.assertEqual(x["discovery"]["agreement"], "agree.A.B")
+        altered = days[:-20] + tuple(with_pair(d,"AB") for d in days[-20:])
+        y = screen(replace(self.data,days=altered), self.timing, 20, 3)
+        self.assertEqual(x,y)
+        self.assertIn("Sharpe sensitivity", report(x))
+        self.assertIn("Same signal, different hours and size", report(x))
 
     def test_exclusive_reveal_validation_and_hashes(self):
         with tempfile.TemporaryDirectory() as root:

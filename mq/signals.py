@@ -3,8 +3,12 @@
 import math
 from collections import Counter
 from dataclasses import dataclass
+from itertools import combinations
 
 from .history import HOURS, WEEK, next_day
+
+# Hold the direction fixed while changing only exposure at 14:00.
+SCHEDULES = {"morning": (1, 0), "afternoon": (0, 1), "staged": (1, 2)}
 
 
 def sign(x):
@@ -31,6 +35,10 @@ class Rule:
     def noon(self):
         return self.name.startswith("noon.")
 
+    @property
+    def paired(self):
+        return self.name.startswith("agree.")
+
     def plan(self, features, start, stop):
         a = [x * self.side * self.weight for x in features[self.name][start:stop]]
         if len(a) != stop - start or len(a) < 2:
@@ -40,8 +48,20 @@ class Rule:
                 raise ValueError("Noon signals exit at day close")
             return [(i * HOURS + offset, target) for i, s in enumerate(a[:-1])
                     for offset, target in ((4, s), (HOURS, 0))]
+        if self.paired:
+            if self.other or self.weight != 1 or self.exit not in ("signal", *SCHEDULES):
+                raise ValueError("Opening agreement needs a standalone schedule")
+            # Don't require a complete first-day news snapshot at startup.
+            a[0] = 0
+        if self.exit in SCHEDULES:
+            if self.other or self.weight != 1:
+                raise ValueError("Compare schedules on a single unscaled signal")
+            am, pm = SCHEDULES[self.exit]
+            plan = [(i * HOURS + offset, s * size) for i, s in enumerate(a[:-1])
+                    for offset, size in ((0, am), (6, pm))]
+            return plan + [((len(a) - 1) * HOURS, 0)]
         if self.other:
-            if self.other.startswith("noon.") or self.exit != "signal":
+            if self.other.startswith(("noon.", "agree.")) or self.exit != "signal":
                 raise ValueError("Combine only same-clock daily targets")
             b = features[self.other][start:stop]
             a = [s + self.other_side * t for s, t in zip(a, b)]
@@ -81,10 +101,37 @@ def categories(training):
     return sorted(counts, key=lambda k: (-counts[k], k))[:9]
 
 
-def build(days, cats):
+def opening_votes(events):
+    """Exactly one eligible, nonzero, opening item per voting category."""
+    votes = {}
+    for event in events:
+        if event.slot != 0:
+            continue
+        name = event.category
+        if name in votes or event.window not in ("pre_open", "after_close"):
+            votes[name] = 0
+        else:
+            votes[name] = sign(event.strength)
+    return votes
+
+
+def frequent_agreement(training, cats):
+    """Choose by distinct dates alone. Never inspect prices or later windows."""
+    counts = Counter()
+    for day in training:
+        votes = opening_votes(day.events)
+        available = sorted(c for c in cats if votes.get(c))
+        counts.update((a, b) for a, b in combinations(available, 2) if votes[a] == votes[b])
+    ranked = sorted(counts, key=lambda x: (-counts[x], x))
+    return {f"agree.{a}.{b}": counts[a, b] for a, b in ranked}
+
+
+def build(days, cats, agreement=""):
     out = {}
     closes = []
     streak = 0
+    if agreement:
+        _, left, right = agreement.split(".")
     for i, day in enumerate(days):
         weekday = WEEK[day.date.weekday()]
         opening = [e for e in day.events if e.slot == 0]
@@ -98,6 +145,10 @@ def build(days, cats):
             "open.all": sign(math.fsum(e.strength for e in opening)),
             "noon.all": sign(math.fsum(e.strength for e in early)),
         }
+        if agreement:
+            votes = opening_votes(opening)
+            a, b = votes.get(left, 0), votes.get(right, 0)
+            row[agreement] = a if a == b else 0
         for w in WEEK:
             row["weekday." + w] = int(weekday == w)
         for cat in cats:
@@ -130,6 +181,8 @@ def build(days, cats):
 def family(rule):
     if rule.other:
         return "blend"
+    if rule.paired:
+        return "agreement"
     if rule.name.startswith("boundary."):
         return "boundary"
     if rule.name.startswith(("open.", "pre.", "noon.")):

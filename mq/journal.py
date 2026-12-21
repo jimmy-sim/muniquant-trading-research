@@ -7,6 +7,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1] / "private"
 ATTEMPTS = ("practice", *(f"c{i:02}" for i in range(1, 15)))
 
+REVIEW = """# Between attempts · Codex review
+Complete this independently before recommending Start. Use sanitized evidence.
+If a clock is already running, protect the timed attempt and record any omissions.
+
+- Earlier results, forecasts and surprises | ___
+- Same-signal control, strongest alternative and evidence against a change | ___
+- Execution, fills, cost, scoring, risk and operator issues | ___
+- Edits made, tests run and effects measured | ___
+- Changes deferred or rejected and why | ___
+- Remaining uncertainties and next decision for Jimmy | ___
+"""
+
 BEFORE = """# Decision before live
 Use short phrases. No links, keys, raw headlines or client dumps.
 
@@ -32,21 +44,25 @@ Record missing evidence as unknown. Keep official points in the qualifier ledger
 
 
 def journal(action: str, attempt: str, root: Path = ROOT) -> Path:
-    if attempt not in ATTEMPTS or action not in ("new", "freeze", "finish"):
-        raise ValueError("Use new, freeze or finish with practice or c01 through c14")
+    if attempt not in ATTEMPTS or action not in ("new", "review", "freeze", "finish"):
+        raise ValueError("Use new, review, freeze or finish with practice or c01 through c14")
     folder = root / attempt
     if action == "new":
         root.mkdir(mode=0o700, exist_ok=True)
         folder.mkdir(mode=0o700)  # never reuse a one-shot slot
+        (folder / "review.md").write_text(REVIEW, encoding="utf-8")
         (folder / "before.md").write_text(BEFORE, encoding="utf-8")
         (folder / "after.md").write_text(AFTER, encoding="utf-8")
         return folder / "before.md"
 
-    before = action == "freeze"
-    if not before and not (folder / "frozen.md").exists():
+    if action == "finish" and not (folder / "frozen.md").exists():
         raise ValueError("No frozen decision. Record a missing forecast honestly in the ledger.")
-    draft = folder / ("before.md" if before else "after.md")
-    template = BEFORE if before else AFTER
+    source, template, dest = {
+        "review": ("review.md", REVIEW, "reviewed.md"),
+        "freeze": ("before.md", BEFORE, "frozen.md"),
+        "finish": ("after.md", AFTER, "result.md"),
+    }[action]
+    draft = folder / source
     body = draft.read_text(encoding="utf-8")
     for line in template.splitlines():
         if line.startswith("- "):
@@ -56,7 +72,7 @@ def journal(action: str, attempt: str, root: Path = ROOT) -> Path:
                 raise ValueError(f"Fill in the line starting {prefix}")
     if "://" in body or "-----BEGIN " in body:
         raise ValueError("Remove links and credentials before saving")
-    target = folder / ("frozen.md" if before else "result.md")
+    target = folder / dest
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with target.open("x", encoding="utf-8") as file:
         file.write(f"{attempt} · {action} · {now}\n\n{body}")
@@ -66,7 +82,7 @@ def journal(action: str, attempt: str, root: Path = ROOT) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("new", "freeze", "finish"))
+    parser.add_argument("action", choices=("new", "review", "freeze", "finish"))
     parser.add_argument("attempt", choices=ATTEMPTS)
     args = parser.parse_args()
     try:

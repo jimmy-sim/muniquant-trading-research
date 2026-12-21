@@ -16,6 +16,29 @@ The demo uses generated data, a planted opening move and invented delays.
 It runs both stages without writing files. A profitable result here shows
 that the tool can recover a planted effect. It says nothing about a new market.
 
+## Between attempts
+
+Codex owns this review after every attempt, before recommending another
+Start. Begin it without waiting for Jimmy to ask. A profitable run can still
+hide a poor choice. If a timer is running, prioritize that attempt and
+record unfinished checks separately. The review never blocks a live launch.
+
+1. Compare the frozen forecast and rules with the reported platform result,
+   reconstructed cash, hourly marks and closes. Inspect missing data, failed
+   orders, exposure, latency, costs, drawdown, concentration and time lost.
+2. Check the strongest rejected alternative. Isolate signal, timing, size and
+   execution by changing one thing at a time. Include a constant one-lot
+   comparison for any change in sizing. Label retrospective experiments
+   separately. Seek evidence against the proposed fix across earlier windows.
+3. Make and test changes likely to affect the next decision. Rehearse on
+   known or invented data. Preserve previous decisions, original logs and
+   deployment copies. Explain what stayed unchanged and why.
+4. Create the next private draft once with `python3 -B -m mq.journal new c03`
+   using the correct slot. Codex fills `review.md` and saves the timestamped
+   record with `python3 -B -m mq.journal review c03`. Report material findings,
+   unresolved risks and the next decision briefly. Recheck state after a
+   break. Jimmy controls the actual strategy and activation.
+
 ## When an attempt starts
 
 1. Read the supplied AI_BOT_GUIDE.md, client and template. Verify the live
@@ -28,7 +51,7 @@ that the tool can recover a planted effect. It says nothing about a new market.
    This reads three CSV files. It never executes files from the History folder.
 
 ```sh
-python3 -m mq.research screen --history private/c02/muniquant_qualifier_history --timing private/latency/delays-c01.json --horizon 170 --out private/c02/study
+python3 -m mq.research screen --history private/c03/muniquant_qualifier_history --timing private/latency/delays-c01-c02.json --horizon 170 --out private/c03/study
 ```
 
 3. Read **screen.md**. Compare timing, trade count and risk. Record a
@@ -40,7 +63,7 @@ python3 -m mq.research screen --history private/c02/muniquant_qualifier_history 
    make inspected dates unseen again.
 
 ```sh
-python3 -m mq.research reveal --history private/c02/muniquant_qualifier_history --out private/c02/study
+python3 -m mq.research reveal --history private/c03/muniquant_qualifier_history --out private/c03/study
 ```
 
 5. Use the first table for the discussion. A leader can still lose money.
@@ -68,6 +91,12 @@ python3 -m mq.research reveal --history private/c02/muniquant_qualifier_history 
   a 20-lot position cap and a conservative capital check for new risk.
   Resizing in the same direction keeps the trade open. A reversal splits
   the cost between the exit and new entry. A close requires a full bar held.
+- **Equity timing.** For each finalist, replay its median-Sharpe timing draw
+  with marks before and after a fill. The before-fill convention first shows
+  the cost in the next return. Also compare starting at the first mark, which
+  omits the initial return. These diagnostics preserve every order. Ranking
+  still uses the full series with after-fill marks. Treat sensitive differences
+  cautiously. The platform sampling convention is unconfirmed.
 - **Discovery.** The last three full blocks are reserved. At least two earlier
   blocks and 20 warmup dates are required. Discovery uses all earlier full
   blocks after warmup, separately reset, with immediate fills. The top nine
@@ -78,6 +107,19 @@ python3 -m mq.research reveal --history private/c02/muniquant_qualifier_history 
   requires an observed positive or negative pre-open event in one of the top
   three categories on calendar days 1–5 or 26 onward. Silence cannot trigger
   an entry. Both directions are tested. Many variants overlap.
+- **Opening pairs.** Count distinct discovery dates with exactly one
+  nonzero opening vote in each of two categories. Use pre-open and
+  after-close events eligible at the open. Duplicate or conflicting votes
+  cannot trigger a pair trade. Select one pair by frequency of agreement,
+  breaking ties alphabetically. Compare following and fading agreement on
+  discovery only. The selected direction starts each block with day one flat.
+- **Position size.** For the top ordinary daily signal and the selected pair,
+  compare one lot throughout the signal, morning only, afternoon only and
+  one lot rising to two at 14:00. At most one intraday decision per date.
+  Keep a feasible, active one-lot control in the final comparison whenever a
+  timed variant qualifies. Check the trade multiplier, turnover and losses
+  from a one-bar delay. Favor constant size if extra exposure adds dollars
+  without consistent improvement in risk-adjusted results.
 - **Validation.** Compare two leaders per family, two reference rules and
   a fixed 2-to-1 blend. For the two best active daily candidates and the streak
   reference, compare following the signal, fixed one or two days per episode,
