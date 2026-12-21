@@ -94,7 +94,8 @@ def run_once(early, *, measure=False, lose_reply=False):
     assert (reads, fills, len(payloads)) == (3, 1, 2 if lose_reply else 1)
     assert "offline-fixture" not in str(journal)
     records = [json.loads(line) for line in journal]
-    assert records[-1] == {"kind": "finished", "last_verified_lots": 1}
+    assert records[-1] == {"kind": "finished", "last_verified_lots": 1,
+                           "terminal": "finished", "last_step": 4}
     assert [r["own"] for r in records if r["kind"] == "confirmed"] == [1]
     source = next(r["source"] for r in records if r["kind"] == "intent")
     if measure and early:

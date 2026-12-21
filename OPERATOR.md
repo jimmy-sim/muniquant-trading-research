@@ -9,7 +9,8 @@
 - [ ] Compare client and guide with practice. Run the [offline client check](README.md#scheduled-execution).
 - [ ] Verify first fill timing, fees, lots, limits and horizon. Smoke test the simplest baseline.
 - [ ] 10–25  Jimmy states hypothesis + falsifier. Check first tradable move and independent dates.
-- [ ] 25–40  Compare later net results, trades, event concentration, delay and variants tried.
+- [ ] 25–40  Compare later net results, closes, event concentration and variants tried. Reserve a final check.
+- [ ] Compare observed first-order and scheduled delays separately. Also stress all fills 1–3 bars late.
 - [ ] 40–50  Choose rule + fallback. Check whole lots, downside, last possible exit. Agree stops.
 - [ ] Solo, no manual orders or stops, scheduled signal only → check four bars early. Otherwise use fresh checks.
 - [ ] 50–55  Smoke test. If unready, use tested fallback. Freeze chosen version and forecast.
@@ -20,5 +21,5 @@
 - [ ] History → fills. My account → equity and remaining lots. Verify flat after Close (video).
 - [ ] Count only positions opened, held through ≥1 hourly bar and closed (p. 3).
 - [ ] Browser drops → reload, keep bot running. Clock continues. Escalate sanitized errors (p. 4).
-- [ ] Save platform return, full-path SR and completed trades. Compare to frozen call. One lesson.
+- [ ] Save platform return, full-path SR and completed trades. Check final tick coverage and frozen forecast.
 - [ ] Update private ledger. Official points come later. Never exchange live data (pp. 2–4).

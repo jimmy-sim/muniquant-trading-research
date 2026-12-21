@@ -218,12 +218,16 @@ class Execution:
             raise Halt("Unexpected market fill")
         self.lots, self.retry_exit = target, False
 
-    def _tick(self, msg, decide, plan, pool):
-        received = self.now()
+    def _record_tick(self, msg):
         step, bar = msg.get("step"), bar_time(msg)
         recovered = bool(msg.get("recovered"))
         self.record("tick", bar=bar.isoformat() if bar else None, recovered=recovered,
                     **numbers(msg, "step", "seq", "bid", "ask", "mid"))
+        return step, bar, recovered
+
+    def _tick(self, msg, decide, plan, pool):
+        received = self.now()
+        step, bar, recovered = self._record_tick(msg)
         if (recovered or bar is None or type(step) is not int or step < 0
                 or msg.get("state", "running") != "running"):
             self.gap = True
@@ -286,10 +290,18 @@ class Execution:
                 for msg in self.client.stream(on_reconnect=self._disconnect):
                     kind = msg.get("type")
                     if kind == "finished" or msg.get("state") == "finished":
+                        # A terminal message may itself be the last market tick.
+                        # Preserve that observation without calling the strategy.
+                        if (kind == "tick" and type(msg.get("step")) is int
+                                and (self.last_step is None or msg["step"] > self.last_step)):
+                            self._record_tick(msg)
+                            self.last_step = msg["step"]
                         self._discard()
                         # The account may already have reset. Keep the last
                         # in-session confirmation separate from the platform result.
-                        self.record("finished", last_verified_lots=self.lots)
+                        terminal = kind if kind in ("tick", "finished", "status", "hello", "snapshot") else "other"
+                        self.record("finished", last_verified_lots=self.lots,
+                                    terminal=terminal, last_step=self.last_step)
                         return
                     if msg.get("round") is not None:
                         if self.round_id is not None and msg["round"] != self.round_id:

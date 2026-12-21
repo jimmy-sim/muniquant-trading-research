@@ -216,6 +216,28 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(self.v.orders, [("buy", 1)])
         self.assertEqual(self.v.events("intent")[0]["source"], "fresh")
 
+    def test_terminal_tick_is_logged_once_and_never_traded(self):
+        for final_step in (0, 1):
+            v = Venue()
+            v.messages = [tick(0), tick(final_step, -1, state="finished"), tick(2, 1)]
+            seen = []
+            def strategy(msg, lots):
+                seen.append(msg["step"])
+                return decide(msg, lots)
+            v.session().run(strategy, plan=plan)
+            self.assertEqual(seen, [0])
+            self.assertEqual([r["step"] for r in v.events("tick")], list(range(final_step+1)))
+            self.assertFalse(v.orders)
+            self.assertEqual(v.events("finished")[0]["terminal"], "tick")
+            self.assertEqual(v.events("finished")[0]["last_step"], final_step)
+
+    def test_status_finish_does_not_manufacture_a_mark(self):
+        self.replay(tick(0), dict(type="status", state="finished", step=1), tick(1, 1))
+        self.assertEqual(len(self.v.events("tick")), 1)
+        self.assertFalse(self.v.orders)
+        self.assertEqual(self.v.events("finished")[0]["last_step"], 0)
+        self.assertEqual(self.v.events("finished")[0]["terminal"], "status")
+
     def test_round_auth_date(self):
         for bad in [tick(1, 1, round=2), tick(1, 1, qualifier={"bar": "2026-03-04 14:00"}),
                     lambda: setattr(self.v, "feed_account", None)]:
