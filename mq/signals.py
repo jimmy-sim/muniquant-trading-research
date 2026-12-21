@@ -39,6 +39,16 @@ class Rule:
     def paired(self):
         return self.name.startswith("agree.")
 
+    @property
+    def batch(self):
+        return self.name.startswith(("batch.", "explicit."))
+
+    def counterpart(self):
+        if not self.batch:
+            raise ValueError("Expected a batch rule")
+        label, cat = self.name.split(".")
+        return Rule(("explicit." if label == "batch" else "batch.") + cat, self.side)
+
     def plan(self, features, start, stop):
         a = [x * self.side * self.weight for x in features[self.name][start:stop]]
         if len(a) != stop - start or len(a) < 2:
@@ -53,6 +63,10 @@ class Rule:
                 raise ValueError("Opening agreement needs a standalone schedule")
             # Don't require a complete first-day news snapshot at startup.
             a[0] = 0
+        if self.batch:
+            if self.other or self.weight != 1 or self.exit != "signal":
+                raise ValueError("Batch controls need identical one-lot timing")
+            a[0] = 0
         if self.exit in SCHEDULES:
             if self.other or self.weight != 1:
                 raise ValueError("Compare schedules on a single unscaled signal")
@@ -61,7 +75,7 @@ class Rule:
                     for offset, size in ((0, am), (6, pm))]
             return plan + [((len(a) - 1) * HOURS, 0)]
         if self.other:
-            if self.other.startswith(("noon.", "agree.")) or self.exit != "signal":
+            if self.other.startswith(("noon.", "agree.", "batch.", "explicit.")) or self.exit != "signal":
                 raise ValueError("Combine only same-clock daily targets")
             b = features[self.other][start:stop]
             a = [s + self.other_side * t for s, t in zip(a, b)]
@@ -126,7 +140,36 @@ def frequent_agreement(training, cats):
     return {f"agree.{a}.{b}": counts[a, b] for a, b in ranked}
 
 
-def build(days, cats, agreement=""):
+def boundary_votes(day, cat):
+    """Two matched controls on the same opening. Return None if not usable."""
+    if 5 < day.date.day < 26:
+        return None
+    opening = [e for e in day.events if e.slot == 0]
+    pre = [e for e in opening if e.window == "pre_open"]
+    if len(opening) < 4 or not pre or any(e.sentiment not in (-1, 1) for e in opening):
+        return None
+    signs = [e.sentiment for e in pre if e.category == cat]
+    if signs.count(-1) > 1:
+        return None
+    if -1 in signs:
+        return 1, 1
+    return -1, -int(1 in signs)
+
+
+def boundary_support(training, cats):
+    """One category by discovery counts, without looking at returns."""
+    counts = {}
+    for cat in cats[:3]:
+        split = Counter(boundary_votes(day, cat) for day in training)
+        yes = split[1, 1]
+        no = split[-1, -1] + split[-1, 0]
+        if yes and no:
+            counts[cat] = dict(negative=yes, other=no, explicit=split[-1, -1])
+    order = sorted(counts, key=lambda c: (-min(counts[c]["negative"], counts[c]["other"]), c))
+    return {c: counts[c] for c in order}
+
+
+def build(days, cats, agreement="", batch_category=""):
     out = {}
     closes = []
     streak = 0
@@ -149,6 +192,10 @@ def build(days, cats, agreement=""):
             votes = opening_votes(opening)
             a, b = votes.get(left, 0), votes.get(right, 0)
             row[agreement] = a if a == b else 0
+        if batch_category:
+            both, observed = boundary_votes(day, batch_category) or (0, 0)
+            row["batch." + batch_category] = both
+            row["explicit." + batch_category] = observed
         for w in WEEK:
             row["weekday." + w] = int(weekday == w)
         for cat in cats:
@@ -183,6 +230,8 @@ def family(rule):
         return "blend"
     if rule.paired:
         return "agreement"
+    if rule.batch:
+        return "batch"
     if rule.name.startswith("boundary."):
         return "boundary"
     if rule.name.startswith(("open.", "pre.", "noon.")):

@@ -21,6 +21,11 @@ class Event:
     category: str
     strength: float  # signed
     window: str
+    zero_sentiment: int = 0  # preserve an observed sign at zero strength
+
+    @property
+    def sentiment(self):
+        return (int(self.strength > 0) - int(self.strength < 0)) or self.zero_sentiment
 
 
 @dataclass(frozen=True)
@@ -136,7 +141,7 @@ def read_history(folder: Path) -> History:
             pending += 1
             continue
         day, slot = clock[tradable]
-        events[day].append(Event(slot, category, sign * strength, window))
+        events[day].append(Event(slot, category, sign * strength, window, sign if not strength else 0))
     return History(tuple(Day(d, p, tuple(events[d])) for d, p in paths.items()),
                    digest.hexdigest(), pending)
 

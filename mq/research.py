@@ -12,7 +12,8 @@ from statistics import median
 from . import backtest, history, scoring, signals
 from .backtest import FIELDS, Infeasible, Market, Timing, hourly_sharpe, marks, run, timing_summary
 from .history import fixture, read_history
-from .signals import SCHEDULES, Rule, build, categories, correlation, family, frequent_agreement
+from .signals import (SCHEDULES, Rule, boundary_support, build, categories,
+                      correlation, family, frequent_agreement)
 
 CONTROL = Rule("streak3")
 PAIR = Rule("streak3", other="sma20", weight=2)
@@ -74,7 +75,9 @@ def discover(training, horizon, cats):
     """Study discovery only. Windows have independent initial capital and state."""
     support = frequent_agreement(training, cats)
     agreement = next(iter(support), "")
-    features = build(training, cats, agreement)
+    balanced = boundary_support(training, cats)
+    batch_cat = next(iter(balanced), "")
+    features = build(training, cats, agreement, batch_cat)
     starts = list(reversed(range(len(training) - horizon, 19, -horizon)))
     blocks = [(i, marks(training[i:i + horizon])) for i in starts]
     rows, paths, failed = {}, {}, {}
@@ -100,7 +103,11 @@ def discover(training, horizon, cats):
         selected.extend(group[:2])
     # The two reference rules are comparisons, never live defaults.
     selected += [CONTROL, Rule("sma20"), PAIR]
-    daily = [r for r in viable if not r.noon and not r.paired]
+    daily = [r for r in viable if not r.noon and not r.paired and not r.batch]
+    # Keep the discovery direction fixed for both versions.
+    candidate = next((r for r in viable if r.batch), None)
+    if candidate:
+        selected.extend((candidate, candidate.counterpart()))
     for r in daily[:2] + [CONTROL]:
         selected.extend(replace(r, exit=x) for x in ("hold1", "hold2", "max2", "long", "short"))
     # Fix one ordinary daily leader and one agreement direction using discovery
@@ -128,12 +135,13 @@ def discover(training, horizon, cats):
     record = dict(blocks=[date_span(training[i:i + horizon]) for i in starts],
                   results={r.label: rows[r] for r in ordered}, rejected=failed,
                   correlations=correlations, agreement=agreement, agreement_dates=support,
+                  batch_category=batch_cat, batch_support=balanced,
                   schedule_bases=[r.label for r in schedule_bases])
     return list(dict.fromkeys(selected)), record
 
 
-def compare(days, rules, starts, cats, timing, horizon, draws, agreement=""):
-    features = build(days, cats, agreement)
+def compare(days, rules, starts, cats, timing, horizon, draws, agreement="", batch_category=""):
+    features = build(days, cats, agreement, batch_category)
     windows = [(i, marks(days[i:i + horizon]), timing_draws(timing, horizon, draws, SEED + i))
                for i in starts]
     results, failed = {}, {}
@@ -155,6 +163,10 @@ def finalists(distinct, active):
     """
     shortlist = list(distinct[:2])
     for rule in shortlist.copy():
+        if rule.batch:
+            control = rule.counterpart()
+            if control in active and control not in shortlist:
+                shortlist.append(control)
         if rule.exit in SCHEDULES:
             base = replace(rule, exit="signal")
             if base in active and base not in shortlist:
@@ -174,7 +186,8 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     cats = categories(training)
     rules, discovery = discover(training, horizon, cats)
     agreement = discovery["agreement"]
-    validation = compare(earlier, rules, [cut, cut + horizon], cats, timing, horizon, draws, agreement)
+    batch_cat = discovery["batch_category"]
+    validation = compare(earlier, rules, [cut, cut + horizon], cats, timing, horizon, draws, agreement, batch_cat)
     valid = validation["results"]
     ordered = sorted((r for r in rules if r.label in valid),
                      key=lambda r: summary_key(valid[r.label]), reverse=True)
@@ -183,7 +196,7 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
         raise ValueError("No feasible active candidates in later windows")
     # Compare actual changes of target over both validation blocks. Two
     # different explanations for the same orders are not independent evidence.
-    features = build(earlier, cats, agreement)
+    features = build(earlier, cats, agreement, batch_cat)
     distinct, aliases = {}, {}
     for rule in active:
         changes = []
@@ -201,7 +214,7 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     validation["same_plan"] = aliases
     shortlist = finalists(list(distinct.values()), active)
     tried = set(discovery["results"]) | set(discovery["rejected"]) | {r.label for r in rules}
-    return dict(version=2, code=code_id(), history=data.digest, days=len(data.days),
+    return dict(version=3, code=code_id(), history=data.digest, days=len(data.days),
                 pending_news=data.pending, horizon=horizon, draws=draws, seed=SEED,
                 timing=asdict(timing), market=asdict(Market()), fields=FIELDS,
                 categories=cats, tested=len(tried), discovery=discovery, validation=validation,
@@ -214,7 +227,8 @@ def reveal(data, frozen):
     h = frozen["horizon"]
     rules = [Rule(**x) for x in frozen["shortlist"]]
     check = compare(data.days, rules, [len(data.days) - h], frozen["categories"],
-                    Timing(**frozen["timing"]), h, frozen["draws"], frozen["discovery"]["agreement"])
+                    Timing(**frozen["timing"]), h, frozen["draws"], frozen["discovery"]["agreement"],
+                    frozen["discovery"]["batch_category"])
     return dict(final=check, order=[r.label for r in rules])
 
 
@@ -246,7 +260,9 @@ def rationale(rule):
              "move3": "follow three-day change", "month_end": "last weekday", "month_start": "first weekday",
              "weekday": "weekday drift", "noon": "early news to close",
              "pre": "weekday pre-open event", "open": "news at open",
-             "boundary": "month-boundary pre-open event", "agree": "opening sentiment agreement"}
+             "boundary": "month-boundary pre-open event", "agree": "opening sentiment agreement",
+             "batch": "boundary long on negative, short on valid absence",
+             "explicit": "boundary long on negative, short only on positive without negative"}
 
     def describe(name, side):
         meaning = ideas[name.split(".")[0]]
@@ -301,6 +317,13 @@ def report(record, final=None):
              "Ranking uses the lowest validation block average across these fields. See RESEARCH.md.", ""]
     lines.extend(decision_lines(record, final))
     info = record["discovery"]
+    if info.get("batch_category"):
+        cat = info["batch_category"]
+        split = info["batch_support"][cat]
+        lines.extend(["", f"Boundary comparison for `{cat}` · {split['negative']} eligible dates with a "
+                      f"negative item and {split['other']} without one. Of the latter, {split['explicit']} had "
+                      "a positive item. The two rules differ only on absence. Counts cannot prove "
+                      "a batch is complete. Both skip the opening snapshot."])
     if info.get("agreement"):
         name = info["agreement"]
         dates = info["agreement_dates"][name]

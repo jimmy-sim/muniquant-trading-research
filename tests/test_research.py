@@ -11,7 +11,8 @@ from mq.history import Day, Event, fixture, read_history
 from mq.research import (evaluate, finalists, record_final, record_screen, report, screen,
                          summary_key, target_days, timing_draws)
 from mq.scoring import full_path_sharpe, points
-from mq.signals import Rule, build, categories, correlation, exits, frequent_agreement
+from mq.signals import (Rule, boundary_support, boundary_votes, build, categories,
+                        correlation, exits, frequent_agreement)
 
 
 class HistoryTests(unittest.TestCase):
@@ -47,6 +48,11 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(data.days[0].events, (Event(2, "TEST", -0.8, "intraday"),))
         self.assertEqual(data.digest, self.load().digest)
         self.assertNotIn("Fixture", repr(data))
+
+    def test_zero_strength_still_has_a_news_sign(self):
+        self.news[0] = (*self.news[0][:6], 0, *self.news[0][7:])
+        event = self.load().days[0].events[0]
+        self.assertEqual((event.strength, event.sentiment), (0, -1))
 
     def test_missing_duplicate_or_discontinuous_hours(self):
         self.hourly[1] = self.hourly[0]
@@ -195,6 +201,52 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual((r.active_bars, r.long_net), (8, 200))
 
 
+class BoundaryTests(unittest.TestCase):
+    def day(self, signs=(), count=4, number=5):
+        events = [Event(0, "A", x, "pre_open") for x in signs]
+        events.extend(Event(0,"OTHER",1,"pre_open") for _ in range(count-len(events)))
+        return Day(date(2026,1,number), (100,)*13, tuple(events))
+
+    def test_absence_requires_valid_opening(self):
+        for day in (self.day(count=0),self.day(count=3),self.day([-1,-1]),self.day([0]),
+                    self.day(number=6),self.day(number=25)):
+            self.assertIsNone(boundary_votes(day,"A"))
+        d=self.day()
+        after=tuple(replace(e,window="after_close") for e in d.events)
+        self.assertIsNone(boundary_votes(replace(d,events=after),"A"))
+        self.assertEqual(boundary_votes(d,"A"),(-1,0))
+        self.assertEqual(boundary_votes(self.day(number=26),"A"),(-1,0))
+
+    def test_sign_and_window(self):
+        self.assertEqual(boundary_votes(self.day([-1,1]),"A"),(1,1))
+        self.assertEqual(boundary_votes(self.day([1]),"A"),(-1,-1))
+        d=self.day()
+        for e in (Event(0,"A",-1,"after_close"),Event(0,"A",-1,"intraday"),Event(1,"A",-1,"intraday")):
+            self.assertEqual(boundary_votes(replace(d,events=(e,)+d.events),"A"),(-1,0))
+        d=replace(d,events=d.events+(Event(0,"A",0,"pre_open",-1),))
+        self.assertEqual(boundary_votes(d,"A"),(1,1))
+
+    def test_counts_independent_of_prices_and_capped_at_three(self):
+        days=[self.day([-1]),self.day([1]),self.day(),self.day(count=2)]
+        self.assertEqual(boundary_support(days,["B","C","D","A"]),{})
+        stats=boundary_support(days,["A","B"])
+        self.assertEqual(stats,{"A":{"negative":1,"other":2,"explicit":1}})
+        self.assertEqual(stats,boundary_support([replace(d,prices=(5,)*13) for d in days],["A","B"]))
+
+    def test_matched_comparison_same_clock(self):
+        days=[self.day([-1]),self.day([-1]),self.day(),self.day([1]),self.day([-1])]
+        f=build(days,["A"],batch_category="A")
+        r=Rule("batch.A")
+        self.assertEqual(r.plan(f,0,5),[(0,0),(12,1),(24,-1),(36,-1),(48,0)])
+        self.assertEqual(r.counterpart().plan(f,0,5),[(0,0),(12,1),(24,0),(36,-1),(48,0)])
+        self.assertEqual(replace(r,side=-1).counterpart(),Rule("explicit.A",-1))
+        self.assertEqual(finalists([r], [r,r.counterpart()]),[r,r.counterpart()])
+        with self.assertRaises(ValueError):
+            replace(r,exit="staged").plan(f,0,5)
+        with self.assertRaises(ValueError):
+            Rule("sma20",other="explicit.A").plan(f,0,5)
+
+
 class SignalsTests(unittest.TestCase):
     def test_agreement_requires_two_unique_eligible_votes(self):
         a = Event(0, "A", .1, "after_close")
@@ -304,6 +356,25 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(x,y)
         self.assertIn("Sharpe sensitivity", report(x))
         self.assertIn("Same signal, different hours and size", report(x))
+
+    def test_boundary_category_and_orientation_use_discovery_alone(self):
+        def events(i, cat):
+            return (Event(0, cat, (-1)**i, "pre_open"),) + (
+                Event(0, "B", .3, "pre_open"), Event(0, "C", .2, "after_close"),
+                Event(0, "B", .1, "intraday"))
+        def screen_with(later):
+            ds = tuple(replace(d, events=events(i, "A" if i < 80 else later))
+                       for i, d in enumerate(self.data.days))
+            return screen(replace(self.data, days=ds), self.timing, 20, 3)
+        record = screen_with("A")
+        changed = screen_with("B")
+        self.assertEqual(record["discovery"]["batch_category"], "A")
+        self.assertEqual(record["discovery"], changed["discovery"])
+        names = [k for k in record["validation"]["results"] if k[1:].startswith(("batch.", "explicit."))]
+        self.assertEqual({k[1:] for k in names}, {"batch.A", "explicit.A"})
+        self.assertEqual(len({k[0] for k in names}), 1)
+        self.assertTrue(all(k in changed["validation"]["results"] for k in names))
+        self.assertIn("Boundary comparison", report(record))
 
     def test_exclusive_reveal_validation_and_hashes(self):
         with tempfile.TemporaryDirectory() as root:

@@ -9,6 +9,7 @@
 - [ ] Inspect template, client, hourly/daily spans, gaps and news. When is each field knowable?
 - [ ] Compare client and guide with practice. Run the [offline client check](README.md#scheduled-execution).
 - [ ] Verify first fill timing, fees, lots, limits and horizon. Smoke test the simplest baseline.
+- [ ] If absence can trigger an order, compare an explicit signal and test missing, thin and mistimed batches.
 - [ ] 05–15  Jimmy states a hypothesis + falsifier. [Screen](RESEARCH.md) prices, news and calendar on earlier data.
 - [ ] 15–25  Check first executable bar, distinct dates, regime changes and net hourly correlations.
 - [ ] 25–35  Compare exits, sides and blends. Compare sizing with one lot on the same signal. Record variants and fallback.
@@ -18,6 +19,7 @@
 - [ ] Solo, no manual orders or stops, scheduled signal only → check four bars early. Otherwise use fresh checks.
 - [ ] 50–55  Smoke test. If unready, use tested fallback. Freeze chosen version and forecast.
 - [ ] 55–60  Run the official client locally. Verify green AND Active. Keep it running (p. 2).
+- [ ] Recheck the enabled row just before live. Previous bots may reset. Confirm the others are deactivated.
 - [ ] Live starts automatically. About 17 real minutes. Track simulated hours separately (p. 1).
 - [ ] Check first action, read age, submit and reply times, actual lots, rejects, fills and closes.
 - [ ] Intervene only as agreed. Deactivate blocks orders and leaves the position OPEN (p. 2).
@@ -25,5 +27,6 @@
 - [ ] Count only positions opened, held through ≥1 hourly bar and closed (p. 3).
 - [ ] Browser drops → reload, keep bot running. Clock continues. Escalate sanitized errors (p. 4).
 - [ ] Save platform return, full-path SR and completed trades. Check final tick coverage and frozen forecast.
+- [ ] Audit fill lags against the interval between arriving ticks. Keep first-tick orders separate.
 - [ ] Update ledger and contribution notes for every attempt. Official points come later (pp. 2–4).
 - [ ] Codex begins the next review without a reminder, including after a profitable result. Keep the next timer off.

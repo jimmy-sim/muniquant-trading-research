@@ -33,9 +33,9 @@ record unfinished checks separately. The review never blocks a live launch.
 3. Make and test changes likely to affect the next decision. Rehearse on
    known or invented data. Preserve previous decisions, original logs and
    deployment copies. Explain what stayed unchanged and why.
-4. Create the next private draft once with `python3 -B -m mq.journal new c03`
+4. Create the next private draft once with `python3 -B -m mq.journal new c04`
    using the correct slot. Codex fills `review.md` and saves the timestamped
-   record with `python3 -B -m mq.journal review c03`. Report material findings,
+   record with `python3 -B -m mq.journal review c04`. Report material findings,
    unresolved risks and the next decision briefly. Recheck state after a
    break. Jimmy controls the actual strategy and activation.
 
@@ -51,7 +51,7 @@ record unfinished checks separately. The review never blocks a live launch.
    This reads three CSV files. It never executes files from the History folder.
 
 ```sh
-python3 -m mq.research screen --history private/c03/muniquant_qualifier_history --timing private/latency/delays-c01-c02.json --horizon 170 --out private/c03/study
+python3 -m mq.research screen --history private/c04/muniquant_qualifier_history --timing private/latency/delays-c01-c02-c03.json --horizon 170 --out private/c04/study
 ```
 
 3. Read **screen.md**. Compare timing, trade count and risk. Record a
@@ -63,7 +63,7 @@ python3 -m mq.research screen --history private/c03/muniquant_qualifier_history 
    make inspected dates unseen again.
 
 ```sh
-python3 -m mq.research reveal --history private/c03/muniquant_qualifier_history --out private/c03/study
+python3 -m mq.research reveal --history private/c04/muniquant_qualifier_history --out private/c04/study
 ```
 
 5. Use the first table for the discussion. A leader can still lose money.
@@ -105,8 +105,22 @@ python3 -m mq.research reveal --history private/c03/muniquant_qualifier_history 
   month ends and starts, opening and morning news, and a pre-open weekday
   interaction for the most common opening category. A practice-inspired check
   requires an observed positive or negative pre-open event in one of the top
-  three categories on calendar days 1–5 or 26 onward. Silence cannot trigger
-  an entry. Both directions are tested. Many variants overlap.
+  three categories on calendar days 1–5 or 26 onward. Both directions are
+  tested. Many variants overlap.
+- **Month boundaries.** For a separate two-sided comparison, pick one of
+  those three categories by the larger count on its less frequent side
+  in discovery. Count dates with one negative pre-open item versus dates
+  with none. Require both groups and break ties alphabetically. Each usable
+  opening requires four or more eligible items with known signs, at least
+  one pre-open item, and no repeated negative pre-open item for this category.
+  A zero strength can still carry an explicit sign. Skip the first day.
+  Compare long on a negative and short otherwise with a matched rule that
+  shorts only on an explicit positive when no negative is present. Discovery
+  also tests their inverses. Keep the same winning orientation for both rules
+  in validation. Keep the active counterpart for the final check if either
+  qualifies. A missing article may still invert the direction. Review
+  coverage, exit timing and sensitivity to a lost article before deployment.
+  Neither rule enters the blend, fixed hold or resizing tests by default.
 - **Opening pairs.** Count distinct discovery dates with exactly one
   nonzero opening vote in each of two categories. Use pre-open and
   after-close events eligible at the open. Duplicate or conflicting votes
@@ -138,6 +152,9 @@ python3 -m mq.research reveal --history private/c03/muniquant_qualifier_history 
   Stress columns use fixed delays of 0, 1, 2 or 3 bars. Doubled cost uses
   immediate fills. No retries, disconnects, missing batches, partial fills,
   forced liquidations or automatic order splitting are simulated.
+  After the run, compare gaps between logged ticks with the inferred fill
+  lags. The 750 ms split in the private diagnostic is exploratory. Do not
+  skip trades or delay exits based on that split.
 - **Selection.** Compute capped full-session net hourly Sharpe with sample
   standard deviation. Apply the trade multiplier in each hypothetical field.
   Take median points per field, then their equal-weight average. Sort by the
