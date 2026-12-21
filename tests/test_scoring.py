@@ -1,15 +1,26 @@
+import io
 import math
 import unittest
+from contextlib import redirect_stdout
 from decimal import Decimal as D
 from fractions import Fraction
+from unittest.mock import patch
 
 from mq.scoring import (
     Result, Team, Unspecified, benchmarks, best_eleven, full_path_sharpe,
-    hourly_returns, points, raw_points,
+    hourly_returns, main, points, raw_points,
 )
 
 
 class ScoringTests(unittest.TestCase):
+    def test_scenario_command_labels_and_reversal(self):
+        out = io.StringIO()
+        with patch("sys.argv", ["scoring", "2.5", "5", "--compare", "1", "8"]), redirect_stdout(out):
+            main()
+        self.assertIn("Illustrations only", out.getvalue())
+        self.assertIn("A 56.31   B 60.40   higher B", out.getvalue())
+        self.assertIn("A 54.77   B 50.50   higher A", out.getvalue())
+
     def test_page_3_team_a(self):
         self.assertEqual(raw_points(1.5, -2, 3), Fraction("70.30"))
         self.assertEqual(str(points(1.5, 12, -2, 3)), "70.30")

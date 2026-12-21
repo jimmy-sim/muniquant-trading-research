@@ -1,0 +1,246 @@
+import csv
+import json
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+
+from mq.backtest import Infeasible, Market, Timing, marks, run, timing_summary
+from mq.history import Day, Event, fixture, read_history
+from mq.research import (record_final, record_screen, report, screen,
+                         summary_key, timing_draws)
+from mq.scoring import full_path_sharpe, points
+from mq.signals import Rule, build, categories, correlation, exits
+
+
+class HistoryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)
+        self.daily = [("2026-01-02", "Fri", 100, 101, 99, 100, 12)]
+        self.hourly = [(f"2026-01-02 {i:02}:00", f"2026-01-02 {i+1:02}:00",
+                        "Fri", 100, 101, 99, 100, 1, 0.1) for i in range(8, 20)]
+        self.news = [(1, "2026-01-02 09:43", "Fri", "intraday", "TEST", "negative",
+                      0.8, "Fixture", "2026-01-02 10:00"),
+                     (2, "2026-01-02 21:00", "Fri", "after_close", "TEST", "positive",
+                      0.6, "Outside", "2026-01-05 08:00")]
+
+    def load(self):
+        fields = "weekday open high low close volume_lots"
+        for name, cols, rows in [
+            ("prices_daily", "date " + fields, self.daily),
+            ("prices_hourly", "timestamp bar_end " + fields + " avg_spread_usd", self.hourly),
+            ("news", "news_id timestamp weekday window category sentiment strength headline "
+                     "tradable_from_bar", self.news),
+        ]:
+            with (self.path / (name + ".csv")).open("w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(cols.split())
+                w.writerows(rows)
+        return read_history(self.path)
+
+    def test_destination_and_weekend_cutoff(self):
+        data = self.load()
+        self.assertEqual(data.pending, 1)
+        self.assertEqual(data.days[0].events, (Event(2, "TEST", -0.8, "intraday"),))
+        self.assertEqual(data.digest, self.load().digest)
+        self.assertNotIn("Fixture", repr(data))
+
+    def test_missing_duplicate_or_discontinuous_hours(self):
+        self.hourly[1] = self.hourly[0]
+        with self.assertRaisesRegex(ValueError, "clock"):
+            self.load()
+        self.hourly.pop()
+        with self.assertRaisesRegex(ValueError, "12 bars"):
+            self.load()
+
+    def test_discontinuity_and_bad_volume(self):
+        self.hourly[1] = (*self.hourly[1][:3], 101, *self.hourly[1][4:])
+        with self.assertRaisesRegex(ValueError, "Discontinuous"):
+            self.load()
+        self.hourly[1] = (*self.hourly[1][:3], 100, *self.hourly[1][4:])
+        self.daily[0] = (*self.daily[0][:-1], 13)
+        with self.assertRaisesRegex(ValueError, "rollup"):
+            self.load()
+
+    def test_duplicate_and_early_news(self):
+        self.news.append(self.news[0])
+        with self.assertRaisesRegex(ValueError, "Repeated"):
+            self.load()
+        self.news.pop()
+        self.news[0] = (*self.news[0][:-1], "2026-01-02 09:00")
+        with self.assertRaisesRegex(ValueError, "timing"):
+            self.load()
+
+    def test_missing_category(self):
+        self.news[0] = (*self.news[0][:4], "", *self.news[0][5:])
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            self.load()
+
+
+class ReplayTests(unittest.TestCase):
+    def test_first_tick_cost_held_hours_and_decimal_reference(self):
+        # The first 100 -> 110 is untradable. Enter at 110 and exit at 112.
+        # 25 * 2 gross, both sides pay 2.5 bp. Flat hours still count.
+        prices = (100, 110, 112, *((112,) * 22))
+        r = run(prices, [(0, 1), (12, 0)])
+        self.assertEqual((r.active_bars, r.orders, r.closes), (11, 2, 1))
+        self.assertAlmostEqual(r.costs, 1.3875)
+        self.assertAlmostEqual(r.long_net, 48.6125)
+        self.assertEqual(len(r.returns), 24)
+        self.assertAlmostEqual(r.returns[0], -0.6875 / 1_000_000)
+        self.assertAlmostEqual(r.returns[1], 50 / (1_000_000 - 0.6875))
+        self.assertAlmostEqual(r.returns[11], -0.7 / (1_000_000 + 50 - 0.6875))
+        self.assertTrue(all(x == 0 for x in r.returns[12:]))
+        equity = [1_000_000, 999999.3125] + [1000049.3125] * 10 + [1000048.6125] * 13
+        self.assertAlmostEqual(r.sr, float(full_path_sharpe(equity)))
+
+    def test_uncapped_float_parity(self):
+        p = marks(fixture(35).days)
+        r = run(p, [(0, 1), (48, 0), (168, -1), (264, 0)])
+        equity = [1_000_000]
+        for x in r.returns:
+            equity.append(equity[-1] * (1 + x))
+        self.assertLess(abs(r.sr), 10)
+        self.assertAlmostEqual(float(full_path_sharpe(equity)), r.sr, places=8)
+
+    def test_resize_reversal_and_split_cost(self):
+        r = run((100,) * 49, [(0, 1), (12, 2), (24, -1), (36, 0)])
+        self.assertEqual((r.orders, r.closes, r.long_count, r.peak_lots), (4, 2, 1, 2))
+        self.assertAlmostEqual(r.long_net, -2.50)
+        self.assertAlmostEqual(r.short_net, -1.25)
+        self.assertEqual(r.scenarios(), [0.25] * 3)
+
+    def test_unheld_hours_and_zero_variance(self):
+        r = run((100,) * 25, [(0, 0), (12, 0)])
+        self.assertIsNone(r.sr)
+        self.assertEqual(r.scenarios(), [0] * 3)
+        self.assertIsNone(timing_summary([r])["sr_p10"])
+        with self.assertRaises(Infeasible):
+            run((100,) * 25, [(0, 1), (12, 0)], market=Market(cost_bp=0)).scenarios()
+
+    def test_one_clip_equity_and_flat_reserve(self):
+        p = (100,) * 37
+        with self.assertRaisesRegex(Infeasible, "cap"):
+            run(p, [(0, 3), (12, -3), (24, 0)])
+        with self.assertRaisesRegex(Infeasible, "exposure"):
+            run(p, [(0, 1), (12, 0)], market=Market(initial=2400))
+        for plan in ([(0, 1)], [(24, 1)], [(0, 1.5)], [(1, 1)], [(12, 0), (0, 1)]):
+            with self.assertRaises(ValueError):
+                run(p, plan)
+
+    def test_delay_sources_and_delayed_flatten(self):
+        p = (100, 110, 120, 130, *((140,) * 9), 150, *((160,) * 11))
+        sample = Timing((2,), (0,)).draw(2, 17)
+        r = run(p, [(0, 1), (12, 0)], sample, Market(cost_bp=0))
+        self.assertEqual((r.long_net, r.active_bars), (250, 9))
+        r = run(p, [(0, 1), (12, 0)], 1, Market(cost_bp=0))
+        self.assertEqual((r.long_net, r.active_bars), (750, 11))
+        self.assertEqual(timing_draws(Timing((2,), (0, 1)), 4, 3, 71),
+                         timing_draws(Timing((2,), (0, 1)), 4, 3, 71))
+        with self.assertRaises(ValueError):
+            Timing((), (0,))
+        with self.assertRaises(ValueError):
+            Timing((1,), (4,))
+        with self.assertRaises(ValueError):
+            timing_draws(Timing((1,), (0,)), 4, 2, 71)
+
+    def test_noon_news_waits_for_eligible_bar(self):
+        p = tuple(range(100, 125))
+        plan = Rule("noon.all").plan({"noon.all": [1, 1]}, 0, 2)
+        r = run(p, plan, Timing((2,), (0,)).draw(2, 5), Market(cost_bp=0))
+        self.assertEqual((r.active_bars, r.long_net), (8, 200))
+
+
+class SignalsTests(unittest.TestCase):
+    def test_causal_closes_and_executable_news(self):
+        ds = [Day(date(2026, 1, i), (100, *((101,) * 12))) for i in range(5, 10)]
+        ds[3] = replace(ds[3], prices=(100,) * 13, events=(
+            Event(0, "A", -0.6, "after_close"), Event(4, "A", 0.2, "intraday"),
+            Event(5, "A", -1, "intraday")))
+        f = build(ds, categories(ds))
+        self.assertEqual(f["streak3"], [0, 0, 0, -1, 0])
+        self.assertEqual(f["open.all"][3], -1)
+        self.assertEqual(f["noon.all"][3], 1)
+        self.assertEqual(f["pre.A.Thu"][3], 0)
+        self.assertEqual(f["open.present.A"][0], 0)
+
+    def test_holds_do_not_rearm_on_same_episode(self):
+        raw = [1, 1, 1, 1, 0, -1, 0, 1]
+        self.assertEqual(exits(raw, "hold1"), [1, 0, 0, 0, 0, -1, 0, 1])
+        self.assertEqual(exits(raw, "hold2"), [1, 1, 0, 0, 0, -1, -1, 1])
+        self.assertEqual(exits(raw, "max2"), [1, 1, 0, 0, 0, -1, 0, 1])
+        self.assertEqual(exits(raw, "short"), [0, 0, 0, 0, 0, -1, 0, 0])
+        q = Rule("x", other="y", weight=2).plan({"x": [1, -1, 1], "y": [1, 1, 1]}, 0, 3)
+        self.assertEqual(q, [(0, 3), (12, -1), (24, 0)])
+
+    def test_boundary_requires_observed_pre_open_item(self):
+        news = Event(0, "A", -0.3, "pre_open")
+        ds = [Day(date(2026, 1, i), (100,) * 13, events)
+              for i, events in [(1, ()), (2, (replace(news, window="after_close"),)),
+                                (5, (news,)), (6, (news,)), (26, (news,))]]
+        f = build(ds, ["A"])
+        self.assertEqual(f["boundary.neg.A"], [0, 0, 1, 0, 1])
+        self.assertEqual(f["boundary.pos.A"], [0] * 5)
+
+    def test_corr_flat_and_inverted(self):
+        self.assertAlmostEqual(correlation([1, 0, -2], [-1, 0, 2]), -1)
+        self.assertIsNone(correlation([0, 0], [0, 1]))
+        with self.assertRaises(ValueError):
+            correlation([0, 1], [0])
+
+    def test_factor_can_override_higher_sharpe(self):
+        def row(sr, n):
+            return dict(sr=sr, orders=n * 2, points=[float(points(sr, n, -2, 3))])
+        self.assertLess(summary_key([row(2.5, 5)]), summary_key([row(1, 8)]))
+        self.assertEqual(str(points(1.35, 24, -2, 3)), "67.33")
+
+
+class SelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.data = fixture(size=140)
+        self.timing = Timing((2,), (0, 0, 1))
+        self.record = screen(self.data, self.timing, horizon=20, draws=3)
+
+    def test_unseen_changes_cannot_change_selection(self):
+        ds = self.data.days
+        altered = replace(self.data, days=ds[:-20] + fixture(20, seed=1).days, digest="different")
+        other = screen(altered, self.timing, horizon=20, draws=3)
+        self.assertEqual({**other, "history": self.record["history"]}, self.record)
+        self.assertNotIn(ds[-1].date.isoformat(), report(self.record))
+        self.assertGreater(self.record["tested"], len(self.record["order"]))
+        for item in self.record["shortlist"]:
+            self.assertNotIn(Rule(**item).label, self.record["validation"]["same_plan"])
+
+    def test_exclusive_reveal_validation_and_hashes(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "run"
+            record_screen(folder, self.record)
+            with self.assertRaises(FileExistsError):
+                record_screen(folder, self.record)
+            with self.assertRaisesRegex(ValueError, "changed"):
+                record_final(folder, replace(self.data, digest="different"))
+            _, result = record_final(folder, self.data)
+            self.assertEqual(result["order"], [Rule(**r).label for r in self.record["shortlist"]])
+            self.assertEqual(result, json.loads((folder / "final.json").read_text()))
+            with self.assertRaises(FileExistsError):
+                record_final(folder, self.data)
+
+    def test_modified_shortlist_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "run"
+            record_screen(folder, self.record)
+            path = folder / "screen.json"
+            path.chmod(0o600)
+            path.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                record_final(folder, self.data)
+            self.assertFalse((folder / "final.json").exists())
+
+    def test_report_identical_after_sorted_json_round_trip(self):
+        self.record["validation"]["same_plan"] = {"z": "alpha", "a": "beta"}
+        self.record["validation"]["rejected"] = {"d": "limit", "c": "size"}
+        stored = json.loads(json.dumps(self.record, sort_keys=True))
+        self.assertEqual(report(self.record), report(stored))

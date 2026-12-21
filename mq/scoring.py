@@ -125,3 +125,39 @@ def best_eleven(results: Sequence[Result | None]) -> Total:
         if len(tied) > 1:
             return Total(total, None, "Equal points across cutoff. Counted returns ambiguous.")
     return Total(total, sum((r for _, r in top), Decimal(0)))
+
+
+def main():
+    """Compare candidate SR and trade-count pairs in named hypothetical fields."""
+    import argparse
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("sharpe", type=str)
+    p.add_argument("completed", type=int)
+    p.add_argument("--compare", nargs=2, metavar=("SHARPE", "COMPLETED"))
+    p.add_argument("--field", nargs=2, action="append", metavar=("LOW", "HIGH"),
+                   help="Repeat for additional hypothetical benchmark pairs")
+    args = p.parse_args()
+    try:
+        a = float(args.sharpe), args.completed
+        b = (float(args.compare[0]), int(args.compare[1])) if args.compare else None
+        print("Illustrations only. Official points depend on the final field.")
+        for label, pair in (("A", a), ("B", b)):
+            if pair:
+                _check_count(pair[1])
+                print(f"{label}   capped SR {capped(pair[0])}   completed {pair[1]}   "
+                      f"trade factor {min(1, pair[1] / 8):.3f}")
+        for x, y in args.field or [(-2, 3), (-1, 3), (-4, 6)]:
+            low, high = float(x), float(y)
+            first = points(*a, low, high)
+            line = f"Field [{low:g}, {high:g}]   A {first}"
+            if b:
+                second = points(*b, low, high)
+                leader = "A" if first > second else "B" if second > first else "tie"
+                line += f"   B {second}   higher {leader}"
+            print(line)
+    except ValueError as error:
+        p.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

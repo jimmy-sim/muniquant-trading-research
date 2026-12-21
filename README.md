@@ -14,12 +14,19 @@ network, keys or platform actions. Tested locally with Python 3.13.
 ```sh
 python3 -m unittest discover -s tests -v
 python3 -m mq.rehearse
+python3 -m mq.research demo
 ```
 
 Keep [the checklist](OPERATOR.md) visible. This local working copy also has
 a [schedule](private/PLAN.md), [ledger](private/QUALIFIER.md),
 [practice debrief](private/practice/debrief.md) and
 [execution review](private/latency/README.md) outside Git.
+
+For a new round, follow [the research procedure](RESEARCH.md). The new
+replay checks all hourly bars, compares delayed fills, records a shortlist
+and withholds performance on the last block until a separate command.
+The original small example below remains a hand-check of accounting.
+Private [evidence notes](private/EVIDENCE.md) track who did what.
 
 ## Scheduled execution
 
@@ -131,6 +138,13 @@ number of simulated live hours has been assumed.
 Rules below come from the supplied muniQuant Championship 2026/27 Qualifier
 guide. [mq/scoring.py](mq/scoring.py) implements page 3.
 
+These commands use illustrative fields. The second compares two strategies.
+
+```sh
+python3 -m mq.scoring 1.5 12 --field -2 3
+python3 -m mq.scoring 2.5 5 --compare 1 8
+```
+
 - **Pages 1–2.** One unscored practice, then 14 one-shot challenges. Only
   live results score. Starting the 60-minute analysis commits the team to
   automatic live trading for about 17 minutes. One challenge runs at a time.
@@ -200,7 +214,7 @@ horizon is known. Avoid assuming eight orders or eight fills will suffice.
    UTC-stamped by this Mac. They document sequence without external attestation.
    Keep one lesson per attempt and identify Jimmy's contribution.
 
-## Evidence still needed
+## Checks to repeat
 
 **History, after Jimmy starts (p. 2).** Inspect AI_BOT_GUIDE.md, template,
 Python client and data first. Establish actual span, bar clock, news availability,

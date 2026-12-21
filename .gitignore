@@ -3,6 +3,7 @@
 !/.gitignore
 !/README.md
 !/OPERATOR.md
+!/RESEARCH.md
 !/mq/
 !/mq/__init__.py
 !/mq/scoring.py
@@ -11,11 +12,16 @@
 !/mq/journal.py
 !/mq/execution.py
 !/mq/client_check.py
+!/mq/history.py
+!/mq/backtest.py
+!/mq/signals.py
+!/mq/research.py
 !/tests/
 !/tests/test_scoring.py
 !/tests/test_replay.py
 !/tests/test_journal.py
 !/tests/test_execution.py
+!/tests/test_research.py
 /private/
 /History/
 *.zip

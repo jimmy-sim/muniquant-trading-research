@@ -4,14 +4,16 @@
 - [ ] Jimmy alone handles link, Start, keys and activation. No secrets in text, terminal or images.
 - [ ] One bot by default. Manual orders share the account. Bots share order limits (p. 2).
 - [ ] Confirm challenge. Start once. Set alarms for +40, +50, +55. No pause or restart (pp. 1–2).
-- [ ] 00–10  Unzip History privately. Share local path + time left. Read AI_BOT_GUIDE.md first.
+- [ ] 00–05  Unzip History privately. Share local path + time left. Read AI_BOT_GUIDE.md first.
 - [ ] Inspect template, client, hourly/daily spans, gaps and news. When is each field knowable?
 - [ ] Compare client and guide with practice. Run the [offline client check](README.md#scheduled-execution).
 - [ ] Verify first fill timing, fees, lots, limits and horizon. Smoke test the simplest baseline.
-- [ ] 10–25  Jimmy states hypothesis + falsifier. Check first tradable move and independent dates.
-- [ ] 25–40  Compare later net results, closes, event concentration and variants tried. Reserve a final check.
-- [ ] Compare observed first-order and scheduled delays separately. Also stress all fills 1–3 bars late.
-- [ ] 40–50  Choose rule + fallback. Check whole lots, downside, last possible exit. Agree stops.
+- [ ] 05–15  Jimmy states a hypothesis + falsifier. [Screen](RESEARCH.md) prices, news and calendar on earlier data.
+- [ ] 15–25  Check first executable bar, distinct dates, regime changes and net hourly correlations.
+- [ ] 25–35  Compare exits, sides and blends. Record variants, candidate and strongest alternative.
+- [ ] 35–45  Reveal final block once. Check net Sharpe, closes, field scenarios, drawdown and net without best trade.
+- [ ] Compare opening and scheduled delays separately. Stress fills 1–3 bars late and double costs.
+- [ ] 45–50  Jimmy chooses rule + fallback. Verify size, entry, last exit and intervention triggers.
 - [ ] Solo, no manual orders or stops, scheduled signal only → check four bars early. Otherwise use fresh checks.
 - [ ] 50–55  Smoke test. If unready, use tested fallback. Freeze chosen version and forecast.
 - [ ] 55–60  Run the official client locally. Verify green AND Active. Keep it running (p. 2).
@@ -22,4 +24,4 @@
 - [ ] Count only positions opened, held through ≥1 hourly bar and closed (p. 3).
 - [ ] Browser drops → reload, keep bot running. Clock continues. Escalate sanitized errors (p. 4).
 - [ ] Save platform return, full-path SR and completed trades. Check final tick coverage and frozen forecast.
-- [ ] Update private ledger. Official points come later. Never exchange live data (pp. 2–4).
+- [ ] Update ledger and contribution notes for every attempt. Official points come later (pp. 2–4).
