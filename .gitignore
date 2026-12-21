@@ -9,10 +9,13 @@
 !/mq/replay.py
 !/mq/rehearse.py
 !/mq/journal.py
+!/mq/execution.py
+!/mq/client_check.py
 !/tests/
 !/tests/test_scoring.py
 !/tests/test_replay.py
 !/tests/test_journal.py
+!/tests/test_execution.py
 /private/
 /History/
 *.zip

@@ -1,10 +1,10 @@
 # Trading Strategy Research and Execution for the Munich Quant Championship
 
-**Private · offline · before practice.** Can a rule selected in 60 minutes survive
+**Private · offline by default.** Can a rule selected in 60 minutes survive
 costs and execution constraints on an unseen path? The first decision is which
 apparent effects are still tradable by the time an order can fill. Jimmy owns
-the selection and deployment. Codex wrote the initial offline tools and tests.
-No official History, live result or client integration is included.
+the selection and deployment. Codex wrote the research tools, execution module
+and tests. Organizer files, private evidence and launchers stay outside Git.
 
 ## Start here
 
@@ -17,9 +17,52 @@ python3 -m mq.rehearse
 ```
 
 Keep [the checklist](OPERATOR.md) visible. This local working copy also has
-a [schedule](private/PLAN.md), [ledger](private/QUALIFIER.md) and
-[practice draft](private/practice/before.md) outside Git. Jimmy completed the
-organizer video on Dec 18. Practice was still unused at the last status check.
+a [schedule](private/PLAN.md), [ledger](private/QUALIFIER.md),
+[practice debrief](private/practice/debrief.md) and
+[execution review](private/latency/README.md) outside Git.
+
+## Scheduled execution
+
+Use [the execution module](mq/execution.py) with one reviewed client and one
+operator. For a known decision hour, start one account read four bars ahead.
+Only the actual decision tick supplies the signal. Each read is bound to one
+step and bar and expires three seconds from request or two from response,
+whichever comes first. These are local limits. An unchanged target sends
+nothing. Unscheduled changes get a fresh check. The module has no launcher.
+
+For a reviewed daily strategy, pass the client's `Rejected` class and the
+verified session dates. Supply a private recorder, a short strategy version
+and a callback `decide(tick, lots)` returning a signed lot target or `None`
+plus a reason code. The following example assumes the decision tick is 19:00.
+The eligibility function may use the known calendar and current confirmed lots.
+
+```python
+from mq.execution import Execution, at_hour
+
+session = Execution(client, record, rejected=Rejected, first=first, last=last,
+                    lot_cap=1, version=version, solo=True)
+session.run(decide, plan=at_hour(19, eligible=eligible))
+```
+
+Omit the plan and leave `solo=False` when there is no predictable decision
+window. Verify bot and team positions still agree. Never combine early reads
+with manual orders, other bots or resting instructions. A stop leaves any
+open position in place. Confirm actual lots separately.
+
+After checking the supplied client, run its integration test with in-memory
+HTTP and feed transports. The optional benchmark uses fixed synthetic delays.
+
+```sh
+PYTHONPATH=private/practice/approved-v1 private/practice/.venv/bin/python -B -m mq.client_check --benchmark
+private/practice/.venv/bin/python -B private/latency/verify.py
+```
+
+The first command requires a local copy of the reviewed client and its
+dependencies. The second also needs the private evidence. The practice
+AI_BOT_GUIDE.md covers limits in §3, timing in §4 and client and team
+behavior in §§5–6. Check those sections and the new template and client
+again for each challenge. A mock measures local dispatch, with no inference
+about future fill prices, exchange latency or score.
 
 ## Flight exercise
 
@@ -37,7 +80,7 @@ teaching, with deliberately calibrated historical means.
 - **Research overview.** The organizers deliberately embed effects in the
   synthetic market and permit AI help with analysis and implementation.
   Spend the first research pass testing a specific effect after costs. Jimmy
-  chooses the strategy and parameters. Low-latency infrastructure can wait.
+  chooses the strategy and parameters.
 - **Challenge selection.** Unlocked challenges can be played in any order.
   The schedule uses release order for convenience.
 - **History walkthrough.** Expect hourly prices, daily prices and timestamped
@@ -132,7 +175,7 @@ horizon is known. Avoid assuming eight orders or eight fills will suffice.
 
 ## During an attempt
 
-1. Use the prepared practice draft. For each new scored slot run
+1. Use an existing draft if present. For each new scored slot run
    `python3 -m mq.journal new c01` before Start, substituting c01 through c14.
    Edit only the blanks in `private/<slot>/before.md`. Use a version that
    identifies saved source, the exact nonsecret settings, and a local data
@@ -148,11 +191,11 @@ horizon is known. Avoid assuming eight orders or eight fills will suffice.
 | Baseline | | | | | | |
 | Challenger | | | | | | |
 
-3. After smoke testing, run `python3 -m mq.journal freeze practice` before
+3. After smoke testing, run `python3 -m mq.journal freeze c01` before
    live, substituting the slot. Check `frozen.md`. If a change is necessary,
    preserve the original and record actual deployment and reason afterward.
    If the forecast is missed, mark it missing in the ledger. Never backdate.
-4. Edit `after.md`, run `python3 -m mq.journal finish practice` for the slot,
+4. Edit `after.md`, run `python3 -m mq.journal finish c01` for the slot,
    and update the ledger. Snapshots are exclusive-create, read-only and
    UTC-stamped by this Mac. They document sequence without external attestation.
    Keep one lesson per attempt and identify Jimmy's contribution.

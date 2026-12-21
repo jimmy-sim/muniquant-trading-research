@@ -1,0 +1,314 @@
+"""Offline feed, race and risk checks. No organizer modules needed."""
+from datetime import date
+from threading import Event, current_thread, main_thread
+import unittest
+
+from mq.execution import Execution, Halt, at_hour
+
+
+class Refusal(Exception):
+    status = 422
+
+
+def tick(i, target=None, **changes):
+    data = dict(type="tick", step=i, round=1, state="running",
+                qualifier={"bar": f"2026-03-02 {13+i:02d}:00"},
+                bid=999, ask=1001, target=target)
+    return data | changes
+
+
+def decide(msg, lots):
+    return msg["target"], "synthetic"
+
+
+def plan(bar, lots):
+    return 4 if bar.hour == 13 else None
+
+
+class Venue:
+    feed_account = "solo"
+    throttled = 0
+
+    def __init__(self):
+        self.now = 0
+        self.pos = self.reads = 0
+        self.messages = []
+        self.orders = []
+        self.log = []
+        self.extra = {}
+        self.refusals = set()
+        self.read_started = Event()
+        self.allow_read = Event()
+        self.allow_read.set()
+
+    def account(self):
+        self.reads += 1
+        if current_thread() != main_thread():
+            self.read_started.set()
+            if not self.allow_read.wait(3):
+                raise AssertionError("Feed stalled during background check")
+        return dict(position=self.pos, bot=dict(position=self.pos), equity=1e6,
+                    max_clip=5, position_limit=20, extra="PRIVATE") | self.extra
+
+    def stream(self, on_reconnect):
+        yield dict(type="snapshot", state="ready")
+        for item in self.messages:
+            if callable(item):
+                item()
+            elif item == "disconnect":
+                on_reconnect(None)
+            else:
+                yield item
+        yield {"type": "finished"}
+
+    def order(self, side, qty):
+        assert current_thread() == main_thread()
+        self.orders.append((side, qty))
+        if len(self.orders) in self.refusals:
+            raise Refusal()
+        self.pos += qty if side == "buy" else -qty
+        return {"filled": qty, "resting": 0, "fills": [{"qty": qty, "misc": "PRIVATE"}]}
+
+    def events(self, name):
+        return [fields for kind, fields in self.log if kind == name]
+
+    def session(self, **kwargs):
+        return Execution(self, lambda kind, **fields: self.log.append((kind, fields)),
+                         rejected=Refusal, first=date(2026, 3, 2), last=date(2026, 3, 3),
+                         now=lambda: self.now, version="fixture", **(dict(solo=True) | kwargs))
+
+
+class ExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.v = Venue()
+
+    def replay(self, *messages, early=True, **kwargs):
+        self.v.messages = messages
+        self.v.session(**kwargs).run(decide, plan=plan if early else None)
+
+    def test_no_early_or_worker_order(self):
+        v = self.v
+        v.allow_read.clear()
+
+        def check():
+            self.assertTrue(v.read_started.wait(2))
+            self.assertEqual(v.orders, [])
+            v.allow_read.set()
+
+        self.replay(tick(0), tick(1), tick(2), tick(3), check, tick(4, -1))
+        self.assertEqual(v.orders, [("sell", 1)])
+        self.assertEqual(v.reads, 3)   # initial, prepared, post-fill
+        self.assertIn(v.events("intent")[0]["source"], ("ready", "wait"))
+        self.assertEqual(v.events("confirmed")[0]["position"], -1)
+        self.assertEqual(v.events("finished")[0]["last_verified_lots"], -1)
+        self.assertNotIn("PRIVATE", str(v.log))
+
+    def test_opt_in_and_single_session(self):
+        e = self.v.session(solo=False)
+        with self.assertRaises(ValueError):
+            e.run(decide, plan=plan)
+        self.assertEqual(self.v.reads, 0)
+        e.run(decide)
+        with self.assertRaises(ValueError):
+            e.run(decide)
+
+    def test_four_bar_default_requires_eligible_time(self):
+        for hour in (8, 20):
+            with self.assertRaises(ValueError):
+                at_hour(hour, eligible=lambda bar, lots: True)
+        for eligible in (False, True):
+            v = Venue()
+            v.messages = [tick(i) for i in range(6)] + [tick(6, 1)]
+            v.session().run(decide, plan=at_hour(19, eligible=lambda bar, lots: eligible))
+            self.assertEqual(v.events("scheduled"), [{"step": 2, "due": 6}] if eligible else [])
+            self.assertEqual(v.events("intent")[0]["source"] == "fresh", not eligible)
+
+    def test_reversal_and_exit_only_after_target_changes(self):
+        self.replay(tick(0, 1), tick(1, 1), tick(2, -1), tick(3, 0), early=False)
+        self.assertEqual(self.v.orders, [("buy", 1), ("sell", 2), ("buy", 1)])
+        self.assertEqual(self.v.pos, 0)
+        self.assertEqual(self.v.reads, 7)
+
+    def test_intervening_trade_forces_new_check(self):
+        self.replay(tick(0), tick(1, 1), tick(2), tick(3), tick(4, -1))
+        self.assertEqual([r["source"] for r in self.v.events("intent")], ["fresh", "fresh"])
+        self.assertEqual(self.v.orders, [("buy", 1), ("sell", 2)])
+
+    def test_noop_cannot_leak_to_next_step(self):
+        self.replay(*(tick(i) for i in range(5)), tick(5, 1))
+        self.assertEqual(self.v.events("intent")[0]["source"], "fresh")
+
+    def test_expiry(self):
+        e = self.v.session()
+
+        def advance():
+            e.pending.job.result(timeout=2)
+            self.v.now = 2.01
+
+        self.v.messages = [tick(0), tick(1), tick(2), tick(3), advance, tick(4, 1)]
+        e.run(decide, plan=plan)
+        self.assertEqual(self.v.reads, 4)
+        self.assertEqual(self.v.events("intent")[0]["source"], "expired")
+
+    def test_age_includes_time_in_flight(self):
+        original = self.v.account
+
+        def slow_read():
+            if current_thread() != main_thread():
+                self.v.now += 3.01
+            return original()
+
+        self.v.account = slow_read
+        e = self.v.session()
+        self.v.messages = [tick(0), lambda: e.pending.job.result(timeout=2),
+                           tick(1), tick(2), tick(3), tick(4, 1)]
+        e.run(decide, plan=plan)
+        self.assertEqual(self.v.events("intent")[0]["source"], "expired")
+        self.assertEqual(self.v.reads, 4)
+
+    def test_slow_journal_cannot_send_stale_order(self):
+        e = self.v.session()
+        self.v.messages = [tick(0, 1)]
+        def stall(kind, **fields):
+            if kind == "intent":
+                self.v.now += 2.01
+        e.record = stall
+        with self.assertRaises(Halt):
+            e.run(decide)
+        self.assertFalse(self.v.orders)
+
+    def test_worker_read_failure_and_credential_change(self):
+        original = self.v.account
+        def failure():
+            if current_thread() != main_thread():
+                raise TimeoutError("PRIVATE")
+            return original()
+        self.v.account = failure
+        with self.assertRaises(TimeoutError):
+            self.replay(tick(0), tick(1), tick(2), tick(3), tick(4, 1))
+        self.assertFalse(self.v.orders)
+        self.assertNotIn("PRIVATE", str(self.v.log))
+        self.v = Venue()
+        with self.assertRaises(Halt):
+            self.replay(tick(0), lambda: setattr(self.v, "feed_account", "other"), tick(1, 1))
+        self.assertFalse(self.v.orders)
+
+    def test_status_invalidates_plan_and_hold_after_gap_preserves_position(self):
+        pause = dict(type="status", state="paused")
+        self.replay(tick(0), tick(1), pause, tick(2), tick(3), tick(4, 1), pause, tick(5))
+        self.assertEqual(self.v.events("intent")[0]["source"], "fresh")
+        self.assertEqual(self.v.orders, [("buy", 1)])
+        self.assertEqual(self.v.pos, 1)
+
+    def test_gap_recovered_reconnect_and_invalid_clock(self):
+        for event in [tick(3, 1, recovered=True), "disconnect", dict(type="hello"),
+                      tick(3, 1, qualifier={}), tick(3, 1, state="paused"), None]:
+            with self.subTest(event=event):
+                self.v = Venue()
+                self.replay(tick(0), tick(1), tick(2), *([] if event is None else [event]),
+                            tick(4, 1), tick(5, -1))
+                self.assertEqual(self.v.orders, [("sell", 1)])
+                self.assertEqual(self.v.events("intent")[0]["source"], "fresh")
+
+    def test_duplicate_and_out_of_order(self):
+        self.replay(tick(0), tick(1), tick(1, -1), tick(2), tick(3), tick(4, 1),
+                    tick(4, -1), tick(2, 0))
+        self.assertEqual(self.v.orders, [("buy", 1)])
+        self.assertEqual(self.v.events("intent")[0]["source"], "fresh")
+
+    def test_round_auth_date(self):
+        for bad in [tick(1, 1, round=2), tick(1, 1, qualifier={"bar": "2026-03-04 14:00"}),
+                    lambda: setattr(self.v, "feed_account", None)]:
+            self.v = Venue()
+            with self.assertRaises(Halt):
+                self.replay(tick(0), bad, tick(2, 1))
+            self.assertFalse(self.v.orders)
+
+    def test_reject_surprise_account_even_without_trade(self):
+        v = self.v
+        v.allow_read.clear()
+
+        def intervene():
+            v.extra = {"position": 1}
+            v.allow_read.set()
+
+        with self.assertRaises(Halt):
+            self.replay(tick(0), lambda: self.assertTrue(v.read_started.wait(2)),
+                        intervene, tick(1), tick(2), tick(3), tick(4, 1))
+        self.assertFalse(v.orders)
+
+    def test_bad_account_or_limits(self):
+        for extra in (dict(position=-1), dict(bot={}), dict(bot={"position": True}),
+                      dict(equity=float("nan")), dict(open_orders=[{}]),
+                      dict(max_clip=0), dict(position_limit=None), dict(equity=10)):
+            self.v = Venue()
+            self.v.extra = extra
+            with self.assertRaises(Halt):
+                self.replay(tick(0, 1))
+            self.assertFalse(self.v.orders)
+        for bad in [tick(0, 1, bid=None), tick(0, 1, ask=10), tick(0, True), tick(0, 2)]:
+            with self.assertRaises(Halt):
+                self.replay(bad)
+            self.assertFalse(self.v.orders)
+
+    def test_rate_limit_and_no_splitting(self):
+        with self.assertRaises(Halt):
+            self.replay(tick(0, 6), lot_cap=6)
+        self.assertFalse(self.v.orders)
+        with self.assertRaises(Halt):
+            self.replay(*(tick(i, (-1)**i) for i in range(6)))
+        self.assertEqual(len(self.v.orders), 5)
+
+    def test_explicit_refusal_only_one_exit_retry(self):
+        self.v.refusals = {2}
+        self.replay(tick(0, 1), tick(1, 0), tick(1, 1), tick(2, -1))
+        self.assertEqual(self.v.orders, [("buy", 1), ("sell", 1), ("sell", 1)])
+        self.assertEqual(self.v.pos, 0)
+        for rejects, count in [({1}, 1), ({2, 3}, 3)]:
+            self.v = Venue()
+            self.v.refusals = rejects
+            with self.assertRaises(Halt):
+                self.replay(tick(0, 1), tick(1, 0), tick(2, 0), tick(3, 0))
+            self.assertEqual(len(self.v.orders), count)
+
+    def test_lost_reply_after_fill_stops_even_if_reconciled(self):
+        v = self.v
+        send = v.order
+
+        def lost(side, qty):
+            send(side, qty)
+            raise TimeoutError("PRIVATE")
+
+        v.order = lost
+        with self.assertRaises(Halt):
+            self.replay(tick(0, 1), tick(1, -1))
+        self.assertEqual(v.orders, [("buy", 1)])
+        self.assertEqual(v.events("reconciled")[0]["own"], 1)
+        self.assertNotIn("PRIVATE", str(v.log))
+
+    def test_malformed_order_response_still_checks_position(self):
+        send = self.v.order
+        def malformed(side, qty):
+            send(side, qty)
+            return None
+        self.v.order = malformed
+        with self.assertRaises(Halt):
+            self.replay(tick(0, 1), tick(1, -1))
+        self.assertEqual(self.v.orders, [("buy", 1)])
+        self.assertEqual(self.v.events("confirmed")[0]["own"], 1)
+
+    def test_partial_or_inconsistent_fill_stops(self):
+        for move in (True, False):
+            self.v = Venue()
+            send = self.v.order
+
+            def broken(side, qty):
+                if move:
+                    return send(side, qty) | dict(filled=0)
+                return dict(filled=qty, resting=0)
+
+            self.v.order = broken
+            with self.assertRaises(Halt):
+                self.replay(tick(0, 1), tick(1, 0))
+            self.assertEqual(len(self.v.events("intent")), 1)
+            self.assertEqual(len(self.v.events("confirmed")), 1)

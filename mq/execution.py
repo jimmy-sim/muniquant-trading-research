@@ -1,0 +1,310 @@
+"""One-round, single-writer market execution. No connection or keys here.
+
+Inject the organizer's Client, Rejected exception and a private record callback.
+Only the feed thread chooses targets or submits orders. An optional worker
+checks lots ahead of one scheduled bar. No strategy or news runs ahead.
+"""
+from __future__ import annotations
+
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from math import isfinite
+from time import monotonic
+
+
+class Halt(RuntimeError):
+    """Stop submitting. Check the actual position separately."""
+
+
+def numbers(row, *names):
+    return {k: row[k] for k in names if type(row.get(k)) in (float, int)
+            and isfinite(row[k])}
+
+
+def bar_time(msg):
+    try:
+        value = datetime.fromisoformat(msg["qualifier"]["bar"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not 8 <= value.hour <= 19 or value.minute or value.second or value.microsecond:
+        return None
+    return value.replace(tzinfo=None)
+
+
+@dataclass(frozen=True)
+class Check:
+    start: float
+    end: float
+    fields: dict
+
+    def verify(self, lots):
+        if self.fields["own"] != lots or self.fields["position"] != lots:
+            raise Halt("Unexpected bot or team lots")
+        return self
+
+
+@dataclass(frozen=True)
+class Plan:
+    step: int
+    bar: datetime
+    job: Future
+
+
+def ms(seconds):
+    return round(1000 * seconds, 3)
+
+
+def at_hour(hour, *, eligible, lead=4):
+    """Prepare for one simulated close. Eligibility sees only this bar and lots."""
+    if (type(hour) is not int or type(lead) is not int or not 1 <= lead <= 4
+            or not 8 <= hour - lead < hour <= 19):
+        raise ValueError("Cannot prepare within this trading day")
+
+    def schedule(bar, lots):
+        if bar.hour == hour - lead and eligible(bar, lots):
+            return lead
+        return None
+    return schedule
+
+
+class Execution:
+    """Run once, from a verified flat account. Default to synchronous checks.
+
+    decide(tick, confirmed_lots) -> (signed target or None, short reason code)
+    plan(bar_datetime, confirmed_lots) -> bars until decision or None
+    A plan is just a read hint. It cannot create, size or time an order.
+    """
+
+    # Local bounds, in wall seconds. Both must hold at use. One bar is 0.5s.
+    MAX_READ_AGE = 3.0
+    MAX_RESULT_AGE = 2.0
+    MAX_DECISION_AGE = 2.0
+
+    def __init__(self, client, record, *, rejected, first, last, version,
+                 solo=False, lot_cap=1, now=monotonic):
+        if type(lot_cap) is not int or not 1 <= lot_cap <= 20 or first > last:
+            raise ValueError("Invalid position cap or session dates")
+        self.client, self.record, self.now = client, record, now
+        self.rejected, self.solo, self.lot_cap = rejected, solo, lot_cap
+        self.first, self.last, self.version = first, last, version
+        self.lots = 0
+        self.pending = None
+        self.last_step = self.last_bar = self.round_id = self.feed_name = None
+        self.gap = self.retry_exit = self.used = False
+        self.actions = deque(maxlen=5)
+
+    def _read(self):
+        start = self.now()
+        a = self.client.account()
+        end = self.now()
+        bot = a.get("bot") if isinstance(a, dict) else None
+        if not isinstance(bot, dict) or type(bot.get("position")) is not int:
+            raise Halt("Bot position unavailable")
+        data = numbers(a, "position", "equity", "cash", "trades", "pnl",
+                       "completed_trades", "max_clip", "position_limit")
+        if ("equity" not in data or type(data.get("position")) is not int
+                or any(type(data.get(k)) is not int or data[k] < 1
+                       for k in ("max_clip", "position_limit"))):
+            raise Halt("Incomplete account or limits")
+        if a.get("open_orders") or a.get("stop") or a.get("take_profit"):
+            raise Halt("Unexpected resting orders or protection")
+        return Check(start, end, dict(own=bot["position"], **data))
+
+    def _discard(self):
+        # Drain an already-running read before a different REST call. A stale
+        # position mismatch is still a stop signal, never a reason to trade.
+        plan, self.pending = self.pending, None
+        if plan and not plan.job.cancel():
+            plan.job.result().verify(self.lots)
+
+    def _disconnect(self, _):
+        self.gap = True
+        self.record("disconnect")
+        self._discard()
+
+    def _before(self, step, bar):
+        plan = self.pending
+        if plan and (plan.step, plan.bar) == (step, bar):
+            self.pending = None
+            source = "ready" if plan.job.done() else "wait"
+            check = plan.job.result().verify(self.lots)
+            now = self.now()
+            if (now - check.start <= self.MAX_READ_AGE and
+                    now - check.end <= self.MAX_RESULT_AGE):
+                return check, source
+            source = "expired"
+        else:
+            self._discard()
+            source = "fresh"
+        return self._read().verify(self.lots), source
+
+    def _auth(self):
+        if not self.client.feed_account:
+            raise Halt("Feed authentication missing")
+        if self.feed_name is None:
+            self.feed_name = self.client.feed_account
+        if self.client.feed_account != self.feed_name:
+            raise Halt("Feed identity changed")
+
+    def _guard(self, tick, target, check, received):
+        a = check.fields
+        self._auth()
+        if abs(target - self.lots) > min(5, a["max_clip"]):
+            raise Halt("Change exceeds one market clip")
+        if abs(target) > min(self.lot_cap, a["position_limit"]):
+            raise Halt("Position cap exceeded")
+        if target:
+            quote = numbers(tick, "bid", "ask")
+            if not 0 < quote.get("bid", 0) <= quote.get("ask", 0):
+                raise Halt("Invalid quote")
+            price = quote["ask" if target > 0 else "bid"]
+            if abs(target) * 25 * price > a["equity"]:
+                raise Halt("Insufficient equity")
+        now = self.now()
+        if now - check.start > self.MAX_READ_AGE or now - check.end > self.MAX_RESULT_AGE:
+            raise Halt("Account check too old")
+        if target and now - received > self.MAX_DECISION_AGE:
+            raise Halt("Decision too old for entry")
+        if len(self.actions) == 5 and now - self.actions[0] <= 1:
+            raise Halt("Order action budget exhausted")
+
+    def _submit(self, tick, bar, target, received):
+        step = tick["step"]
+        check, source = self._before(step, bar)
+        self._guard(tick, target, check, received)
+        delta = target - self.lots
+        side, qty = ("buy" if delta > 0 else "sell"), abs(delta)
+        self.record("intent", step=step, side=side, qty=qty, target=target,
+                    source=source, read_ms=ms(check.end - check.start),
+                    age_ms=ms(self.now() - check.end), **check.fields)
+        # Include local decision and journal time in the submit measurement.
+        self._guard(tick, target, check, received)
+        sent = self.now()
+        self.actions.append(sent)
+        refused = False
+        try:
+            reply = self.client.order(side, qty)
+        except self.rejected as exc:
+            refused = True
+            self.record("rejected", step=step, status=exc.status)
+        except Exception:
+            # The official client already retries with the original ID.
+            # Even a matching reconciliation cannot authorize another order.
+            self.record("uncertain", step=step)
+            self.record("reconciled", step=step, **self._read().fields)
+            raise Halt("Unknown order outcome") from None
+        else:
+            elapsed = ms(self.now() - sent)
+            reply = reply if isinstance(reply, dict) else {}
+            raw_fills = reply.get("fills")
+            fills = [numbers(f, "step", "qty", "price", "fee", "mid")
+                     for f in raw_fills if isinstance(f, dict)] if isinstance(raw_fills, list) else []
+            self.record("reply", step=step, fills=fills, ms=elapsed,
+                        submit_ms=ms(sent - received), **numbers(reply, "filled", "resting"))
+        after = self._read()
+        self.record("confirmed", step=step, target=target, throttled=self.client.throttled,
+                    total_ms=ms(after.end - received), **after.fields)
+        if refused:
+            after.verify(self.lots)
+            if target == 0 and not self.retry_exit:
+                self.retry_exit = True
+                return
+            raise Halt("Order refused")
+        after.verify(target)
+        if (type(reply.get("filled")) is not int or reply["filled"] != qty
+                or type(reply.get("resting")) is not int or reply["resting"] != 0):
+            raise Halt("Unexpected market fill")
+        self.lots, self.retry_exit = target, False
+
+    def _tick(self, msg, decide, plan, pool):
+        received = self.now()
+        step, bar = msg.get("step"), bar_time(msg)
+        recovered = bool(msg.get("recovered"))
+        self.record("tick", bar=bar.isoformat() if bar else None, recovered=recovered,
+                    **numbers(msg, "step", "seq", "bid", "ask", "mid"))
+        if (recovered or bar is None or type(step) is not int or step < 0
+                or msg.get("state", "running") != "running"):
+            self.gap = True
+            self._discard()
+            return
+        if not self.first <= bar.date() <= self.last:
+            raise Halt("Unexpected trading date")
+        self._auth()
+        if self.last_step is not None:
+            if step <= self.last_step or bar <= self.last_bar:
+                self._discard()
+                return
+            if (step != self.last_step + 1 or
+                    (bar - self.last_bar != timedelta(hours=1)
+                     and (self.last_bar.hour, bar.hour) != (19, 8))):
+                self.gap = True
+                self._discard()
+        self.last_step, self.last_bar = step, bar
+        if self.pending and self.pending.job.done():
+            self.pending.job.result().verify(self.lots)
+
+        target, reason = decide(msg, self.lots)
+        if self.retry_exit:
+            target, reason = 0, "retry refused exit"
+        elif self.gap and target is not None:
+            # At a decision after a gap, allow only a verified reduction to flat.
+            # A strategy hold (None) must never initiate an order.
+            target, reason = 0, "gap"
+        self.gap = False
+        if target is not None:
+            if type(target) is not int:
+                raise Halt("Expected whole signed lots")
+            self.record("decision", step=step, at=bar.isoformat(), want=target,
+                        prior=self.lots, reason=reason)
+            if target != self.lots:
+                self._submit(msg, bar, target, received)
+                return
+
+        if self.pending and self.pending.step <= step:
+            self._discard()
+        if plan and self.pending is None:
+            lead = plan(bar, self.lots)
+            if lead is None:
+                return
+            if type(lead) is not int or not 1 <= lead <= 4 or bar.hour + lead > 19:
+                raise Halt("Expected a nearby decision today")
+            self.pending = Plan(step + lead, bar + timedelta(hours=lead),
+                                pool.submit(self._read))
+            self.record("scheduled", step=step, due=step + lead)
+
+    def run(self, decide, *, plan=None):
+        if self.used or (plan is not None and self.solo is not True):
+            raise ValueError("Use a new session and opt into sole control for early reads")
+        self.used = True
+        try:
+            initial = self._read().verify(0)
+            self.record("initial", version=self.version, early=plan is not None,
+                        lot_cap=self.lot_cap, **initial.fields)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                for msg in self.client.stream(on_reconnect=self._disconnect):
+                    kind = msg.get("type")
+                    if kind == "finished" or msg.get("state") == "finished":
+                        self._discard()
+                        # The account may already have reset. Keep the last
+                        # in-session confirmation separate from the platform result.
+                        self.record("finished", last_verified_lots=self.lots)
+                        return
+                    if msg.get("round") is not None:
+                        if self.round_id is not None and msg["round"] != self.round_id:
+                            raise Halt("Round changed")
+                        self.round_id = msg["round"]
+                    if kind in ("hello", "snapshot"):
+                        self._discard()
+                        self.gap = self.gap or self.last_step is not None
+                        self.record("connected", reconnect=self.gap)
+                    elif kind == "status" and msg.get("state") in ("ready", "paused"):
+                        self._discard()
+                        self.gap = self.gap or self.last_step is not None
+                    elif kind == "tick":
+                        self._tick(msg, decide, plan, pool)
+            raise Halt("Feed ended without finish")
+        except (Exception, KeyboardInterrupt) as exc:
+            self.record("stopped", error=type(exc).__name__)
+            raise

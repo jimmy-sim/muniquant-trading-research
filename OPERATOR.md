@@ -6,14 +6,16 @@
 - [ ] Confirm challenge. Start once. Set alarms for +40, +50, +55. No pause or restart (pp. 1–2).
 - [ ] 00–10  Unzip History privately. Share local path + time left. Read AI_BOT_GUIDE.md first.
 - [ ] Inspect template, client, hourly/daily spans, gaps and news. When is each field knowable?
+- [ ] Compare client and guide with practice. Run the [offline client check](README.md#scheduled-execution).
 - [ ] Verify first fill timing, fees, lots, limits and horizon. Smoke test the simplest baseline.
 - [ ] 10–25  Jimmy states hypothesis + falsifier. Check first tradable move and independent dates.
 - [ ] 25–40  Compare later net results, trades, event concentration, delay and variants tried.
 - [ ] 40–50  Choose rule + fallback. Check whole lots, downside, last possible exit. Agree stops.
+- [ ] Solo, no manual orders or stops, scheduled signal only → check four bars early. Otherwise use fresh checks.
 - [ ] 50–55  Smoke test. If unready, use tested fallback. Freeze chosen version and forecast.
 - [ ] 55–60  Run the official client locally. Verify green AND Active. Keep it running (p. 2).
 - [ ] Live starts automatically. About 17 real minutes. Track simulated hours separately (p. 1).
-- [ ] Check first action, actual lots, exposure, rejects, fills, held bars, closes and time left.
+- [ ] Check first action, read age, submit and reply times, actual lots, rejects, fills and closes.
 - [ ] Intervene only as agreed. Deactivate blocks orders and leaves the position OPEN (p. 2).
 - [ ] History → fills. My account → equity and remaining lots. Verify flat after Close (video).
 - [ ] Count only positions opened, held through ≥1 hourly bar and closed (p. 3).
