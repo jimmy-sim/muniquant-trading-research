@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 
-from . import backtest, history, intraday, scoring, signals
+from . import backtest, history, intraday, news_timing, scoring, signals
 from .backtest import FIELDS, Infeasible, Market, Timing, hourly_sharpe, marks, run, timing_summary
 from .history import fixture, read_history
 from .signals import (SCHEDULES, Rule, boundary_support, build, categories,
@@ -24,7 +24,8 @@ HORIZON = 170
 
 def code_id():
     sha = hashlib.sha256()
-    for name in (__file__, history.__file__, scoring.__file__, signals.__file__, backtest.__file__, intraday.__file__):
+    for name in (__file__, history.__file__, scoring.__file__, signals.__file__, backtest.__file__,
+                 intraday.__file__, news_timing.__file__):
         sha.update(hashlib.sha256(Path(name).read_bytes()).digest())
     return sha.hexdigest()
 
@@ -176,6 +177,24 @@ def finalists(distinct, active):
     return shortlist
 
 
+def delayed_checks(days, starts, horizon, timing, draws, selection):
+    """Compare a single training-only news pattern outside the main ranking."""
+    if selection is None or horizon < 4:
+        return {}
+    results = {mode: [] for mode in news_timing.MODES}
+    for start in starts:
+        prices = marks(days[start:start+horizon])
+        samples = timing_draws(timing, horizon, draws, SEED+start)
+        for mode in results:
+            rule = news_timing.DelayedRule(**selection, mode=mode)
+            try:
+                row = evaluate(rule, days, start, prices, samples)
+            except Infeasible as err:
+                row = dict(rejected=str(err))
+            results[mode].append(row)
+    return results
+
+
 def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     if horizon < 3 or len(data.days) < horizon * 5 + 20:
         raise ValueError("Need 20 warmup days, two discovery blocks, two validations and one holdout")
@@ -215,7 +234,10 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     shortlist = finalists(list(distinct.values()), active)
     tried = set(discovery["results"]) | set(discovery["rejected"]) | {r.label for r in rules}
     reaction = intraday.compare(earlier, [cut, cut + horizon], horizon)
-    return dict(version=4, code=code_id(), history=data.digest, days=len(data.days),
+    discovery["timing_check"] = news_timing.discover(training)
+    delayed = delayed_checks(earlier, [cut, cut+horizon], horizon, timing, draws,
+                             discovery["timing_check"]["selected"])
+    return dict(version=5, code=code_id(), history=data.digest, days=len(data.days), delayed=delayed,
                 intraday=reaction, extra_tests=len(reaction),
                 pending_news=data.pending, horizon=horizon, draws=draws, seed=SEED,
                 timing=asdict(timing), market=asdict(Market()), fields=FIELDS,
@@ -232,7 +254,10 @@ def reveal(data, frozen):
                     Timing(**frozen["timing"]), h, frozen["draws"], frozen["discovery"]["agreement"],
                     frozen["discovery"]["batch_category"])
     reaction = intraday.compare(data.days, [len(data.days) - h], h)
-    return dict(final=check, order=[r.label for r in rules], intraday=reaction)
+    selection = frozen["discovery"]["timing_check"]["selected"]
+    delayed = delayed_checks(data.days, [len(data.days)-h], h, Timing(**frozen["timing"]),
+                             frozen["draws"], selection)
+    return dict(final=check, order=[r.label for r in rules], intraday=reaction, delayed=delayed)
 
 
 def fmt(v):
@@ -303,6 +328,36 @@ def decision_lines(record, final):
         lines.append(f"| `{rule.label}` | {rationale(rule)} | {sr} | {closes} | {fees} | "
                      f"{dd:.2f} | {risks(rows + later)} | {end} |")
     lines.extend(["", "Record the choice, strongest objection and fallback in the private decision draft."])
+    return lines
+
+
+def timing_lines(discovery, results):
+    check = discovery["timing_check"]
+    selected = check["selected"]
+    lines = ["", "## After-close news and a one-day wait", "",
+             f"Examined {len(check['candidates'])} category and sentiment pairs on discovery dates. "
+             f"{len(results)} extra replays per block. These checks do not change the ranking."]
+    if not results:
+        return lines + ["No delayed comparison met the support and timing criteria."]
+    sentiment = "positive" if selected["sentiment"] > 0 else "negative"
+    action = "long" if selected["direction"] > 0 else "short"
+    lines.extend(["", f"An event is a single {sentiment} `{selected['category']}` item with strength "
+                  f"at least {check['cutoff']:.2f} after Monday through Wednesday closes. The event side is "
+                  f"{action}. The opposite side requires a usable batch with no such event.",
+                  "Compare first eligibility with the following day on the same batches. "
+                  "The eligible and delayed modes use two lots on the event side and one otherwise. "
+                  "The remaining modes use one lot and the delayed entry. An incomplete batch can obscure a signal.",
+                  "", "| Mode | Block | SR | Net % | Closes / orders | Costs $ | Max DD % | Net % ex best | SR +1 | SR 2× cost |",
+                  "|---|---:|---:|---:|---|---:|---:|---:|---:|---:|"])
+    for name in news_timing.MODES:
+        for i, row in enumerate(results[name], 1):
+            if "rejected" in row:
+                lines.append(f"| {name} | {i} | Rejected | {row['rejected']} | | | | | | |")
+            else:
+                lines.append(f"| {name} | {i} | {fmt(row['sr'])} | {row['net_pct']:+.3f} | "
+                             f"{row['closes']} / {row['orders']} | {row['costs']:.0f} | "
+                             f"{row['drawdown_pct']:.2f} | {row['ex_best_pct']:+.3f} | "
+                             f"{fmt(row['lag_sr'][1])} | {fmt(row['double_cost_sr'])} |")
     return lines
 
 
@@ -399,6 +454,8 @@ def report(record, final=None):
     source = final if final else record
     if "intraday" in source:
         lines.extend(intraday.table(source["intraday"]))
+    if "delayed" in source:
+        lines.extend(timing_lines(record["discovery"], source["delayed"]))
     lines.extend(["", "Loss of one trade can change the trade factor. Timing draws keep the same price path.",
                   "A dash marks undefined Sharpe. Doubled costs assume immediate fills. "
                   "Delay scenarios are separate from the timing distribution.", ""])
@@ -444,6 +501,10 @@ def brief(record, final=None):
     part = final["final"] if final else record["validation"]
     print(f"{record['days']} days, post-history news count {record['pending_news']}, "
           f"{record['tested']} variants plus {record.get('extra_tests',0)} intraday checks. Historical simulation only.")
+    if "timing_check" in record["discovery"]:
+        timing = record["discovery"]["timing_check"]
+        print(len(timing["candidates"]), "after-close pairs and", len(record["delayed"]),
+              "timing controls per block.", timing["selected"] or "No pair selected.")
     for item in record["shortlist"]:
         key = Rule(**item).label
         if key in part["rejected"]:

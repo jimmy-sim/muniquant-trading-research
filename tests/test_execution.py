@@ -166,6 +166,35 @@ class ExecutionTests(unittest.TestCase):
         e.run(decide,plan=plan)
         self.assertEqual(self.v.events("intent")[0]["lead"],0)
         self.assertEqual(self.v.events("intent")[0]["source"],"expired")
+        self.assertEqual(self.v.events("intent")[0]["expired_lead"], 1)
+        self.assertEqual(self.v.events("intent")[0]["expired_age_ms"], 2100)
+
+    def test_expired_timing_kept_separate_from_current_permission(self):
+        v = self.v
+        engine = v.session()
+        old_account = v.account
+
+        def query():
+            if current_thread() != main_thread():
+                v.now += .4
+                return old_account() | dict(equity=123456)
+            return old_account()
+
+        def finish():
+            engine.pending.job.result(timeout=2)
+            v.now = 2.5
+
+        v.account = query
+        v.messages = [tick(0), finish, tick(1), tick(2), tick(3), tick(4, 1), tick(5, 0)]
+        engine.run(decide, plan=plan)
+        first, second = v.events("intent")
+        self.assertEqual((first["source"], first["expired_lead"]), ("expired", 4))
+        self.assertEqual((first["expired_read_ms"], first["expired_age_ms"]), (400, 2100))
+        self.assertEqual((first["read_ms"], first["age_ms"], first["equity"]), (0, 0, 1e6))
+        self.assertEqual(second["source"], "fresh")
+        self.assertFalse(any(k.startswith("expired_") for k in second))
+        self.assertEqual(v.orders, [("buy", 1), ("sell", 1)])
+        self.assertNotIn("PRIVATE", str(v.log))
 
     def test_noop_cannot_leak_to_next_step(self):
         self.replay(*(tick(i) for i in range(5)), tick(5, 1))
@@ -197,6 +226,8 @@ class ExecutionTests(unittest.TestCase):
                            tick(1), tick(2), tick(3), tick(4, 1)]
         e.run(decide, plan=plan)
         self.assertEqual(self.v.events("intent")[0]["source"], "expired")
+        self.assertEqual(self.v.events("intent")[0]["expired_read_ms"], 3010)
+        self.assertEqual(self.v.events("intent")[0]["expired_age_ms"], 0)
         self.assertEqual(self.v.reads, 4)
 
     def test_slow_journal_cannot_send_stale_order(self):

@@ -143,6 +143,7 @@ class Execution:
     def _before(self, step, bar):
         plan = self.pending
         self.read_lead = 0
+        expired = {}
         if (plan and not self.retry_exit and plan.started < step <= plan.step and
                 (self.rolling or step == plan.step) and advance(bar, plan.step-step) == plan.bar):
             self.pending = None
@@ -152,12 +153,17 @@ class Execution:
             if (now - check.start <= self.MAX_READ_AGE and
                     now - check.end <= self.MAX_RESULT_AGE):
                 self.read_lead = step - plan.started
-                return check, source
+                return check, source, expired
+            # Keep only the original timing. The replacement check supplies
+            # all permissions, account fields and risk limits for the order.
+            expired = dict(expired_read_ms=ms(check.end - check.start),
+                           expired_age_ms=ms(now - check.end),
+                           expired_lead=step - plan.started)
             source = "expired"
         else:
             self._discard()
             source = "fresh"
-        return self._read().verify(self.lots), source
+        return self._read().verify(self.lots), source, expired
 
     def _auth(self):
         if not self.client.feed_account:
@@ -191,13 +197,13 @@ class Execution:
 
     def _submit(self, tick, bar, target, received):
         step = tick["step"]
-        check, source = self._before(step, bar)
+        check, source, expired = self._before(step, bar)
         self._guard(tick, target, check, received)
         delta = target - self.lots
         side, qty = ("buy" if delta > 0 else "sell"), abs(delta)
         self.record("intent", step=step, side=side, qty=qty, target=target,
                     source=source, read_ms=ms(check.end - check.start),
-                    age_ms=ms(self.now() - check.end), **check.fields,
+                    age_ms=ms(self.now() - check.end), **check.fields, **expired,
                     **({"lead": self.read_lead} if self.rolling else {}))
         # Include local decision and journal time in the submit measurement.
         self._guard(tick, target, check, received)

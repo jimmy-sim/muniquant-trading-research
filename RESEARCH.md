@@ -33,9 +33,9 @@ record unfinished checks separately. The review never blocks a live launch.
 3. Make and test changes likely to affect the next decision. Rehearse on
    known or invented data. Preserve previous decisions, original logs and
    deployment copies. Explain what stayed unchanged and why.
-4. Create the next private draft once with `python3 -B -m mq.journal new c05`
+4. Create the next private draft once with `python3 -B -m mq.journal new c06`
    using the correct slot. Codex fills `review.md` and saves the timestamped
-   record with `python3 -B -m mq.journal review c05`. Report material findings,
+   record with `python3 -B -m mq.journal review c06`. Report material findings,
    unresolved risks and the next decision briefly. Recheck state after a
    break. Jimmy controls the actual strategy and activation.
 
@@ -51,7 +51,7 @@ record unfinished checks separately. The review never blocks a live launch.
    This reads three CSV files. It never executes files from the History folder.
 
 ```sh
-python3 -m mq.research screen --history private/c05/muniquant_qualifier_history --timing private/latency/delays-c01-c02-c03.json --horizon 170 --out private/c05/study
+python3 -m mq.research screen --history private/c06/muniquant_qualifier_history --timing private/latency/delays-c01-c02-c03-c05.json --horizon 170 --out private/c06/study
 ```
 
 3. Read **screen.md**. Compare timing, trade count and risk. Record a
@@ -63,7 +63,7 @@ python3 -m mq.research screen --history private/c05/muniquant_qualifier_history 
    make inspected dates unseen again.
 
 ```sh
-python3 -m mq.research reveal --history private/c05/muniquant_qualifier_history --out private/c05/study
+python3 -m mq.research reveal --history private/c06/muniquant_qualifier_history --out private/c06/study
 ```
 
 5. Use the first table for the discussion. A leader can still lose money.
@@ -135,6 +135,22 @@ python3 -m mq.research reveal --history private/c05/muniquant_qualifier_history 
   qualifies. A missing article may still invert the direction. Review
   coverage, exit timing and sensitivity to a lost article before deployment.
   Neither rule enters the blend, fixed hold or resizing tests by default.
+- **Delayed news.** Separately [test the same after-close batches](mq/news_timing.py)
+  at first eligibility and one day later. Use Monday through Wednesday
+  publications, skip any source outside the block and keep a full day
+  for the exit. The discovery scan checks each topic and sign once at
+  strength ≥0.60. A valid batch needs five opening items, both release
+  windows and at most one hit. Require at least half the possible dates
+  usable, 12 hit and 12 no-hit dates overall and four of each per half.
+  Keep at most one pattern with a consistent direction, stronger absolute
+  correlation with next-day returns than with immediate returns and
+  |correlation| × √n ≥ 3. This is an exploratory filter. Dependence,
+  selection and multiple testing rule out interpreting it as a p-value.
+  Lock the largest qualifying contrast by this score. Compare the two
+  clocks with two lots on a hit and one otherwise, then equal size,
+  hit-only and absence-only at the delay. Report separately from the
+  daily ranking. A market with sparse news may yield no test. Treat the
+  missing-item risk and relevance of the threshold as open questions.
 - **Opening pairs.** Count distinct discovery dates with exactly one
   nonzero opening vote in each of two categories. Use pre-open and
   after-close events eligible at the open. Duplicate or conflicting votes
@@ -168,7 +184,9 @@ python3 -m mq.research reveal --history private/c05/muniquant_qualifier_history 
   forced liquidations or automatic order splitting are simulated.
   After the run, compare gaps between logged ticks with the inferred fill
   lags. The 750 ms split in the private diagnostic is exploratory. Do not
-  skip trades or delay exits based on that split.
+  skip trades or delay exits based on that split. On an expired advance
+  check, record its original duration, age and lead separately from the
+  replacement. Only the fresh account fields may authorize an order.
 - **Selection.** Compute capped full-session net hourly Sharpe with sample
   standard deviation. Apply the trade multiplier in each hypothetical field.
   Take median points per field, then their equal-weight average. Sort by the

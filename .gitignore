@@ -17,6 +17,7 @@
 !/mq/signals.py
 !/mq/research.py
 !/mq/intraday.py
+!/mq/news_timing.py
 !/tests/
 !/tests/test_scoring.py
 !/tests/test_replay.py
@@ -24,6 +25,7 @@
 !/tests/test_execution.py
 !/tests/test_research.py
 !/tests/test_intraday.py
+!/tests/test_news_timing.py
 /private/
 /History/
 *.zip

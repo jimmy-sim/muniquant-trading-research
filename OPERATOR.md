@@ -12,7 +12,7 @@
 - [ ] If absence can trigger an order, compare an explicit signal and test missing, thin and mistimed batches.
 - [ ] 05–15  Jimmy states a hypothesis + falsifier. [Screen](RESEARCH.md) prices, news and calendar on earlier data.
 - [ ] 15–25  Check first executable bar, distinct dates, regime changes and net hourly correlations.
-- [ ] 25–35  Compare exits, sides and blends. Check the six intraday controls separately. Compare sizing with one lot on the same signal. Record variants and fallback.
+- [ ] 25–35  Compare exits, sides and blends. Check intraday and delayed controls. Match news dates across entry times and compare size against one lot. Record variants and fallback.
 - [ ] 35–45  Reveal final block once. Check net Sharpe, closes, field scenarios, drawdown and net without best trade.
 - [ ] Compare opening and scheduled delays separately. Stress fills 1–3 bars late and double costs.
 - [ ] 45–50  Jimmy chooses rule + fallback. Verify size, entry, last exit and intervention triggers.
