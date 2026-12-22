@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 
-from . import backtest, history, scoring, signals
+from . import backtest, history, intraday, scoring, signals
 from .backtest import FIELDS, Infeasible, Market, Timing, hourly_sharpe, marks, run, timing_summary
 from .history import fixture, read_history
 from .signals import (SCHEDULES, Rule, boundary_support, build, categories,
@@ -24,7 +24,7 @@ HORIZON = 170
 
 def code_id():
     sha = hashlib.sha256()
-    for name in (__file__, history.__file__, scoring.__file__, signals.__file__, backtest.__file__):
+    for name in (__file__, history.__file__, scoring.__file__, signals.__file__, backtest.__file__, intraday.__file__):
         sha.update(hashlib.sha256(Path(name).read_bytes()).digest())
     return sha.hexdigest()
 
@@ -214,7 +214,9 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     validation["same_plan"] = aliases
     shortlist = finalists(list(distinct.values()), active)
     tried = set(discovery["results"]) | set(discovery["rejected"]) | {r.label for r in rules}
-    return dict(version=3, code=code_id(), history=data.digest, days=len(data.days),
+    reaction = intraday.compare(earlier, [cut, cut + horizon], horizon)
+    return dict(version=4, code=code_id(), history=data.digest, days=len(data.days),
+                intraday=reaction, extra_tests=len(reaction),
                 pending_news=data.pending, horizon=horizon, draws=draws, seed=SEED,
                 timing=asdict(timing), market=asdict(Market()), fields=FIELDS,
                 categories=cats, tested=len(tried), discovery=discovery, validation=validation,
@@ -229,7 +231,8 @@ def reveal(data, frozen):
     check = compare(data.days, rules, [len(data.days) - h], frozen["categories"],
                     Timing(**frozen["timing"]), h, frozen["draws"], frozen["discovery"]["agreement"],
                     frozen["discovery"]["batch_category"])
-    return dict(final=check, order=[r.label for r in rules])
+    reaction = intraday.compare(data.days, [len(data.days) - h], h)
+    return dict(final=check, order=[r.label for r in rules], intraday=reaction)
 
 
 def fmt(v):
@@ -393,6 +396,9 @@ def report(record, final=None):
             lines.extend(["", "## Identical validation orders", ""])
             for key, original in sorted(part["same_plan"].items()):
                 lines.append(f"- `{key}` matched `{original}` in both blocks")
+    source = final if final else record
+    if "intraday" in source:
+        lines.extend(intraday.table(source["intraday"]))
     lines.extend(["", "Loss of one trade can change the trade factor. Timing draws keep the same price path.",
                   "A dash marks undefined Sharpe. Doubled costs assume immediate fills. "
                   "Delay scenarios are separate from the timing distribution.", ""])
@@ -437,7 +443,7 @@ def record_final(folder, data):
 def brief(record, final=None):
     part = final["final"] if final else record["validation"]
     print(f"{record['days']} days, post-history news count {record['pending_news']}, "
-          f"{record['tested']} variants. Historical simulation only.")
+          f"{record['tested']} variants plus {record.get('extra_tests',0)} intraday checks. Historical simulation only.")
     for item in record["shortlist"]:
         key = Rule(**item).label
         if key in part["rejected"]:

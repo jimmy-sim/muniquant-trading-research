@@ -37,10 +37,10 @@ Private [evidence notes](private/EVIDENCE.md) track who did what.
 
 Use [the execution module](mq/execution.py) with one reviewed client and one
 operator. For a known decision hour, start one account read four bars ahead.
-Only the actual decision tick supplies the signal. Each read is bound to one
-step and bar and expires three seconds from request or two from response,
-whichever comes first. These are local limits. An unchanged target sends
-nothing. Unscheduled changes get a fresh check. The module has no launcher.
+Only the actual decision tick supplies the signal. The default early read
+is bound to one step and bar. Each check expires three seconds from request
+or two from response, whichever comes first. These are local limits.
+An unchanged target sends nothing. The module has no launcher.
 
 For a reviewed daily strategy, pass the client's `Rejected` class and the
 verified session dates. Supply a private recorder, a short strategy version
@@ -56,8 +56,16 @@ session = Execution(client, record, rejected=Rejected, first=first, last=last,
 session.run(decide, plan=at_hour(19, eligible=eligible))
 ```
 
-Omit the plan and leave `solo=False` when there is no predictable decision
-window. Verify bot and team positions still agree. Never combine early reads
+For irregular intraday events, an explicitly approved `rolling=True` session
+with `solo=True` can start a read covering the next one to four consecutive
+bars. A plan returning four covers four steps, including a weekday rollover.
+Only one order can consume it. An adjacent order takes a fresh reading.
+Use this only with a validated weekday calendar and an interruption policy
+that resets the signal. Compare the [intraday controls](mq/intraday.py)
+and test actual client timing before choosing this mode.
+
+Omit the plan and leave `solo=False` when sole control cannot be verified.
+Verify bot and team positions still agree. Never combine early reads
 with manual orders, other bots or resting instructions. A stop leaves any
 open position in place. Confirm actual lots separately.
 

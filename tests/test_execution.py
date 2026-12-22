@@ -134,6 +134,39 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual([r["source"] for r in self.v.events("intent")], ["fresh", "fresh"])
         self.assertEqual(self.v.orders, [("buy", 1), ("sell", 2)])
 
+    def test_rolling_covers_only_the_first_change(self):
+        for k in range(1,5):
+            v=Venue()
+            v.messages=[tick(i) for i in range(k)] + [tick(k,-1),tick(k+1,0)]
+            v.session(rolling=True).run(decide,plan=plan)
+            checks=v.events("intent")
+            self.assertEqual([a["lead"] for a in checks],[k,0])
+            self.assertEqual(checks[1]["source"],"fresh")
+            self.assertEqual(v.events("scheduled"),[{"step":0,"due":4}])
+        with self.assertRaises(ValueError):
+            self.v.session(solo=False,rolling=True)
+
+    def test_rolling_session_transition_and_calendar_gap(self):
+        for day, expected_orders in (("2026-03-09",1),("2026-03-10",0)):
+            v=Venue()
+            v.messages=[tick(0,qualifier={"bar":"2026-03-06 19:00"}),
+                        tick(1,-1,qualifier={"bar":day+" 08:00"})]
+            engine=v.session(rolling=True)
+            engine.last=date(2026,3,10)
+            engine.run(decide,plan=lambda bar,lots:4)
+            self.assertEqual(len(v.orders),expected_orders)
+            if v.orders:self.assertEqual(v.events("intent")[0]["lead"],1)
+
+    def test_rolling_expired_result_renews_before_order(self):
+        e=self.v.session(rolling=True)
+        def expire():
+            e.pending.job.result(timeout=2)
+            self.v.now=2.1
+        self.v.messages=[tick(0),expire,tick(1,-1)]
+        e.run(decide,plan=plan)
+        self.assertEqual(self.v.events("intent")[0]["lead"],0)
+        self.assertEqual(self.v.events("intent")[0]["source"],"expired")
+
     def test_noop_cannot_leak_to_next_step(self):
         self.replay(*(tick(i) for i in range(5)), tick(5, 1))
         self.assertEqual(self.v.events("intent")[0]["source"], "fresh")

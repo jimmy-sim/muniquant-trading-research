@@ -33,9 +33,9 @@ record unfinished checks separately. The review never blocks a live launch.
 3. Make and test changes likely to affect the next decision. Rehearse on
    known or invented data. Preserve previous decisions, original logs and
    deployment copies. Explain what stayed unchanged and why.
-4. Create the next private draft once with `python3 -B -m mq.journal new c04`
+4. Create the next private draft once with `python3 -B -m mq.journal new c05`
    using the correct slot. Codex fills `review.md` and saves the timestamped
-   record with `python3 -B -m mq.journal review c04`. Report material findings,
+   record with `python3 -B -m mq.journal review c05`. Report material findings,
    unresolved risks and the next decision briefly. Recheck state after a
    break. Jimmy controls the actual strategy and activation.
 
@@ -51,7 +51,7 @@ record unfinished checks separately. The review never blocks a live launch.
    This reads three CSV files. It never executes files from the History folder.
 
 ```sh
-python3 -m mq.research screen --history private/c04/muniquant_qualifier_history --timing private/latency/delays-c01-c02-c03.json --horizon 170 --out private/c04/study
+python3 -m mq.research screen --history private/c05/muniquant_qualifier_history --timing private/latency/delays-c01-c02-c03.json --horizon 170 --out private/c05/study
 ```
 
 3. Read **screen.md**. Compare timing, trade count and risk. Record a
@@ -63,7 +63,7 @@ python3 -m mq.research screen --history private/c04/muniquant_qualifier_history 
    make inspected dates unseen again.
 
 ```sh
-python3 -m mq.research reveal --history private/c04/muniquant_qualifier_history --out private/c04/study
+python3 -m mq.research reveal --history private/c05/muniquant_qualifier_history --out private/c05/study
 ```
 
 5. Use the first table for the discussion. A leader can still lose money.
@@ -95,8 +95,22 @@ python3 -m mq.research reveal --history private/c04/muniquant_qualifier_history 
   with marks before and after a fill. The before-fill convention first shows
   the cost in the next return. Also compare starting at the first mark, which
   omits the initial return. These diagnostics preserve every order. Ranking
-  still uses the full series with after-fill marks. Treat sensitive differences
-  cautiously. The platform sampling convention is unconfirmed.
+  still uses the full series with after-fill marks. Also record before-fill
+  equity from the first tick. Of the four conventions, this has matched
+  the most displayed results. The actual sampling convention is unconfirmed.
+- **Intraday comparisons.** Six fixed [event checks](mq/intraday.py) run
+  alongside the daily competition. Test the same three topics in both
+  directions. Sell on negative news after a rise or buy on positive news
+  after a fall, comparing the last closed price with 36 or 48 trading hours
+  earlier. Keep the corresponding unfiltered control. Only intraday items
+  first eligible at 09–19 can trigger. Skip day one, renew the three-bar
+  exit on a fresh matching batch, never add a lot and reserve the last day.
+  These checks are additional trials. Their unranked results on the two
+  validation blocks and one reserved block use immediate fills and one- to
+  three-bar delay stresses. Test a candidate across discovery periods and
+  model irregular execution separately before choosing it. Keep the
+  fixed-time delay sample separate. Exclude repeated prices from estimates
+  of delay frequency, then test possible assignments for equity sampling.
 - **Discovery.** The last three full blocks are reserved. At least two earlier
   blocks and 20 warmup dates are required. Discovery uses all earlier full
   blocks after warmup, separately reset, with immediate fills. The top nine

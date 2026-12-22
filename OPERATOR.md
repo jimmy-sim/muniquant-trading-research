@@ -12,11 +12,11 @@
 - [ ] If absence can trigger an order, compare an explicit signal and test missing, thin and mistimed batches.
 - [ ] 05–15  Jimmy states a hypothesis + falsifier. [Screen](RESEARCH.md) prices, news and calendar on earlier data.
 - [ ] 15–25  Check first executable bar, distinct dates, regime changes and net hourly correlations.
-- [ ] 25–35  Compare exits, sides and blends. Compare sizing with one lot on the same signal. Record variants and fallback.
+- [ ] 25–35  Compare exits, sides and blends. Check the six intraday controls separately. Compare sizing with one lot on the same signal. Record variants and fallback.
 - [ ] 35–45  Reveal final block once. Check net Sharpe, closes, field scenarios, drawdown and net without best trade.
 - [ ] Compare opening and scheduled delays separately. Stress fills 1–3 bars late and double costs.
 - [ ] 45–50  Jimmy chooses rule + fallback. Verify size, entry, last exit and intervention triggers.
-- [ ] Solo, no manual orders or stops, scheduled signal only → check four bars early. Otherwise use fresh checks.
+- [ ] Confirm sole control for any advance read. Use exact scheduled checks or separately tested four-bar windows for irregular news. Otherwise use fresh checks.
 - [ ] 50–55  Smoke test. If unready, use tested fallback. Freeze chosen version and forecast.
 - [ ] 55–60  Run the official client locally. Verify green AND Active. Keep it running (p. 2).
 - [ ] Recheck the enabled row just before live. Previous bots may reset. Confirm the others are deactivated.
@@ -27,6 +27,7 @@
 - [ ] Count only positions opened, held through ≥1 hourly bar and closed (p. 3).
 - [ ] Browser drops → reload, keep bot running. Clock continues. Escalate sanitized errors (p. 4).
 - [ ] Save platform return, full-path SR and completed trades. Check final tick coverage and frozen forecast.
-- [ ] Audit fill lags against the interval between arriving ticks. Keep first-tick orders separate.
+- [ ] Audit fill lags against arriving ticks. Keep initial, fixed-time and rolling checks separate. Leave repeated quote matches unknown.
+- [ ] Compare reported Sharpe with before-fill marks from the first tick and the full after-fill series.
 - [ ] Update ledger and contribution notes for every attempt. Official points come later (pp. 2–4).
 - [ ] Codex begins the next review without a reminder, including after a profitable result. Keep the next timer off.

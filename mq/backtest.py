@@ -120,6 +120,27 @@ def run(prices, plan, delays=0, market=Market(), *, before_fill=False):
         want = target
     if want:
         raise ValueError("Plan must include a flat exit before the last day")
+    return book_orders(prices, targets, market, before_fill=before_fill)
+
+
+def book_orders(prices, targets, market=Market(), *, before_fill=False):
+    """Book already timed changes, keyed by close index 1..n.
+
+    The calling strategy is responsible for event eligibility, latency and
+    reserving the last day. Moving into a position at close t earns the move
+    from t to t+1. All strategies use the same fee and exposure checks.
+    """
+    n = len(prices) - 1
+    if n < 2 * HOURS or n % HOURS:
+        raise ValueError("Expected complete days")
+    last = lot = 0
+    for t, value in targets.items():
+        if (type(t) is not int or type(value) is not int or not last < t <= n
+                or value == lot):
+            raise ValueError("Expected ordered changes to whole lots at valid closes")
+        last, lot = t, value
+    if lot:
+        raise ValueError("Need an explicit exit")
 
     capital = peak = observed = market.initial
     lot = peak_lots = active = 0

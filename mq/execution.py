@@ -2,7 +2,8 @@
 
 Inject the organizer's Client, Rejected exception and a private record callback.
 Only the feed thread chooses targets or submits orders. An optional worker
-checks lots ahead of one scheduled bar. No strategy or news runs ahead.
+checks lots ahead of one scheduled bar or a short, explicitly enabled
+window. No strategy or news runs ahead.
 """
 from __future__ import annotations
 
@@ -50,6 +51,17 @@ class Plan:
     step: int
     bar: datetime
     job: Future
+    started: int
+
+
+def advance(bar, count):
+    """Advance through the 12-hour weekday calendar, including Friday's close."""
+    for _ in range(count):
+        if bar.hour == 19:
+            bar = bar.replace(hour=8) + timedelta(days=3 if bar.weekday() == 4 else 1)
+        else:
+            bar += timedelta(hours=1)
+    return bar
 
 
 def ms(seconds):
@@ -73,7 +85,8 @@ class Execution:
     """Run once, from a verified flat account. Default to synchronous checks.
 
     decide(tick, confirmed_lots) -> (signed target or None, short reason code)
-    plan(bar_datetime, confirmed_lots) -> bars until decision or None
+    plan(bar_datetime, confirmed_lots) -> bars until decision or None.
+    With rolling=True only, the next 1..lead bars may consume the check once.
     A plan is just a read hint. It cannot create, size or time an order.
     """
 
@@ -83,10 +96,13 @@ class Execution:
     MAX_DECISION_AGE = 2.0
 
     def __init__(self, client, record, *, rejected, first, last, version,
-                 solo=False, lot_cap=1, now=monotonic):
+                 solo=False, lot_cap=1, now=monotonic, rolling=False):
         if type(lot_cap) is not int or not 1 <= lot_cap <= 20 or first > last:
             raise ValueError("Invalid position cap or session dates")
         self.client, self.record, self.now = client, record, now
+        if type(rolling) is not bool or (rolling and solo is not True):
+            raise ValueError("Rolling reads require explicit sole control")
+        self.rolling, self.read_lead = rolling, 0
         self.rejected, self.solo, self.lot_cap = rejected, solo, lot_cap
         self.first, self.last, self.version = first, last, version
         self.lots = 0
@@ -126,13 +142,16 @@ class Execution:
 
     def _before(self, step, bar):
         plan = self.pending
-        if plan and (plan.step, plan.bar) == (step, bar):
+        self.read_lead = 0
+        if (plan and not self.retry_exit and plan.started < step <= plan.step and
+                (self.rolling or step == plan.step) and advance(bar, plan.step-step) == plan.bar):
             self.pending = None
             source = "ready" if plan.job.done() else "wait"
             check = plan.job.result().verify(self.lots)
             now = self.now()
             if (now - check.start <= self.MAX_READ_AGE and
                     now - check.end <= self.MAX_RESULT_AGE):
+                self.read_lead = step - plan.started
                 return check, source
             source = "expired"
         else:
@@ -178,7 +197,8 @@ class Execution:
         side, qty = ("buy" if delta > 0 else "sell"), abs(delta)
         self.record("intent", step=step, side=side, qty=qty, target=target,
                     source=source, read_ms=ms(check.end - check.start),
-                    age_ms=ms(self.now() - check.end), **check.fields)
+                    age_ms=ms(self.now() - check.end), **check.fields,
+                    **({"lead": self.read_lead} if self.rolling else {}))
         # Include local decision and journal time in the submit measurement.
         self._guard(tick, target, check, received)
         sent = self.now()
@@ -241,6 +261,7 @@ class Execution:
                 self._discard()
                 return
             if (step != self.last_step + 1 or
+                    (self.rolling and bar != advance(self.last_bar, 1)) or
                     (bar - self.last_bar != timedelta(hours=1)
                      and (self.last_bar.hour, bar.hour) != (19, 8))):
                 self.gap = True
@@ -272,10 +293,10 @@ class Execution:
             lead = plan(bar, self.lots)
             if lead is None:
                 return
-            if type(lead) is not int or not 1 <= lead <= 4 or bar.hour + lead > 19:
-                raise Halt("Expected a nearby decision today")
-            self.pending = Plan(step + lead, bar + timedelta(hours=lead),
-                                pool.submit(self._read))
+            if (type(lead) is not int or not 1 <= lead <= 4 or
+                    (not self.rolling and bar.hour + lead > 19)):
+                raise Halt("Expected a nearby decision within the permitted window")
+            self.pending = Plan(step + lead, advance(bar, lead), pool.submit(self._read), step)
             self.record("scheduled", step=step, due=step + lead)
 
     def run(self, decide, *, plan=None):
