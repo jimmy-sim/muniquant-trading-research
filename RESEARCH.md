@@ -33,9 +33,9 @@ record unfinished checks separately. The review never blocks a live launch.
 3. Make and test changes likely to affect the next decision. Rehearse on
    known or invented data. Preserve previous decisions, original logs and
    deployment copies. Explain what stayed unchanged and why.
-4. Create the next private draft once with `python3 -B -m mq.journal new c06`
+4. Create the next private draft once with `python3 -B -m mq.journal new c07`
    using the correct slot. Codex fills `review.md` and saves the timestamped
-   record with `python3 -B -m mq.journal review c06`. Report material findings,
+   record with `python3 -B -m mq.journal review c07`. Report material findings,
    unresolved risks and the next decision briefly. Recheck state after a
    break. Jimmy controls the actual strategy and activation.
 
@@ -46,12 +46,19 @@ record unfinished checks separately. The review never blocks a live launch.
    the data format against [history.py](mq/history.py). Review the private
    opening and scheduled delay samples. Use an alternative profile for fresh
    reads or different infrastructure. Replace the paths and horizon as needed.
+   The example below assumes approved fixed-time advance reads. For
+   fresh checks with a 30-second idle timeout, substitute
+   `private/latency/fresh-30s-c06.json` as a sensitivity case. Its opening
+   sample represents long idle times and its other sample represents shorter
+   intervals. Model later long gaps separately and test both one and two
+   bars of delay. Do not treat the scheduled profile as evidence about fresh
+   checks or assume permission to use early reads.
 2. Write a short hypothesis and a result that would change your mind. Run
    the screen from the project directory. Keep all output under private/.
    This reads three CSV files. It never executes files from the History folder.
 
 ```sh
-python3 -m mq.research screen --history private/c06/muniquant_qualifier_history --timing private/latency/delays-c01-c02-c03-c05.json --horizon 170 --out private/c06/study
+python3 -m mq.research screen --history private/c07/muniquant_qualifier_history --timing private/latency/delays-c01-c02-c03-c05.json --horizon 170 --out private/c07/study
 ```
 
 3. Read **screen.md**. Compare timing, trade count and risk. Record a
@@ -63,7 +70,7 @@ python3 -m mq.research screen --history private/c06/muniquant_qualifier_history 
    make inspected dates unseen again.
 
 ```sh
-python3 -m mq.research reveal --history private/c06/muniquant_qualifier_history --out private/c06/study
+python3 -m mq.research reveal --history private/c07/muniquant_qualifier_history --out private/c07/study
 ```
 
 5. Use the first table for the discussion. A leader can still lose money.
@@ -105,6 +112,13 @@ python3 -m mq.research reveal --history private/c06/muniquant_qualifier_history 
   earlier. Keep the corresponding unfiltered control. Only intraday items
   first eligible at 09–19 can trigger. Skip day one, renew the three-bar
   exit on a fresh matching batch, never add a lot and reserve the last day.
+  Compare two and three bars on the same trigger set, for twelve trials.
+  Renewals at expiry extend the position. An event just after the earlier
+  expiry can cause a second entry, so watch costs and completed trades.
+  The report flags changes in the better duration when fills are delayed.
+  For a custom event family use `exit_comparison(prices, slots, side)`.
+  Slot k is the first executable index in a series including the opening
+  mark at zero. Leave room for a three-bar hold plus three bars of delay.
   These checks are additional trials. Their unranked results on the two
   validation blocks and one reserved block use immediate fills and one- to
   three-bar delay stresses. Test a candidate across discovery periods and

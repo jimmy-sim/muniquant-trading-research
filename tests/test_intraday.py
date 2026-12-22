@@ -5,7 +5,7 @@ from datetime import date
 
 from mq.backtest import book_orders, marks
 from mq.history import Day, Event, next_day
-from mq.intraday import compare, evaluate, targets
+from mq.intraday import compare, evaluate, exit_comparison, schedule, table, targets
 
 
 def sample(events=(), step=1, n=7):
@@ -20,6 +20,47 @@ def sample(events=(), step=1, n=7):
 
 
 class TestIntraday(unittest.TestCase):
+    def test_hold_winner_changes_at_one_bar(self):
+        prices = [2000.] * 37
+        prices[15:19] = [2001., 2010., 1990., 1991.]
+        out = exit_comparison(prices, iter([13, 13]), 1)
+        self.assertEqual(out["preferred_hold"][:2], [3, 2])
+        self.assertTrue(out["timing_flip"])
+        self.assertEqual(out["shorter"]["triggers"], 1)
+        self.assertIn("3 / 2", "\n".join(table({"positive": [out]})))
+        for hold, r in [(3, out), (2, out["shorter"])]:
+            for k, score in enumerate([r["sr"], *r["lag_sr"]]):
+                expected = book_orders(prices, {13+k: 1, 13+hold+k: 0})
+                self.assertEqual(score, expected.sr)
+
+    def test_shorter_exit_can_split_renewals(self):
+        events = [16, 13, 13]
+        self.assertEqual(schedule(events, -1, 3), {13:-1, 19:0})
+        self.assertEqual(schedule(events, -1, 2), {13:-1, 15:0, 16:-1, 18:0})
+        out = exit_comparison(marks(sample()), events, -1)
+        self.assertEqual((out["closes"], out["shorter"]["closes"]), (1, 2))
+        self.assertEqual(out["triggers"], out["shorter"]["triggers"])
+        self.assertGreater(out["shorter"]["costs"], out["costs"])
+
+    def test_identical_closing_boundary(self):
+        out = evaluate(sample([(69, -1), (70, -1)]), 0, 7, -1, 0)
+        self.assertEqual((out["triggers"], out["shorter"]["triggers"]), (1, 1))
+        for r in (out, out["shorter"]):
+            self.assertEqual(r["orders"], 2)
+
+    def test_no_activity_does_not_select_length(self):
+        out = exit_comparison(marks(sample()), [], 1)
+        self.assertEqual(out["preferred_hold"], [None]*4)
+        self.assertFalse(out["timing_flip"])
+        self.assertEqual(out["shorter"]["points"], [0., 0., 0.])
+
+    def test_invalid_clock_or_insufficient_history(self):
+        for events, side, hold in [([0], 1, 3), ([2], 0, 2), ([2.5], -1, 2), ([3], 1, 1)]:
+            with self.assertRaises(ValueError):
+                schedule(events, side, hold)
+        with self.assertRaises(ValueError):
+            exit_comparison(marks(sample()), [79], 1)
+
     def test_first_eligible_bar_and_fee_by_hand(self):
         # A sale at the open of slot 13 gets 2013 and pays the short spread.
         # The position loses three dollars per tonne and pays again at 2016.

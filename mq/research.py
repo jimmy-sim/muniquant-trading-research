@@ -237,8 +237,8 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     discovery["timing_check"] = news_timing.discover(training)
     delayed = delayed_checks(earlier, [cut, cut+horizon], horizon, timing, draws,
                              discovery["timing_check"]["selected"])
-    return dict(version=5, code=code_id(), history=data.digest, days=len(data.days), delayed=delayed,
-                intraday=reaction, extra_tests=len(reaction),
+    return dict(version=6, code=code_id(), history=data.digest, days=len(data.days), delayed=delayed,
+                intraday=reaction, extra_tests=2*len(reaction),
                 pending_news=data.pending, horizon=horizon, draws=draws, seed=SEED,
                 timing=asdict(timing), market=asdict(Market()), fields=FIELDS,
                 categories=cats, tested=len(tried), discovery=discovery, validation=validation,
