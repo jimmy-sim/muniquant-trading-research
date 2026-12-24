@@ -27,6 +27,6 @@
 ## After the close
 
 - [ ] Confirm I’m flat with no open orders. Reconcile the last tick, fills and equity with the platform. Leave unavailable figures pending.
-- [ ] [Review the round](RESEARCH.md#between-attempts), test changes and save one lesson. Keep keys, official files, prices, headlines and logs private.
+- [ ] [Review the round](RESEARCH.md#between-attempts) and test changes. Add my strategy, return, Sharpe, completed trades and one lesson to the [challenge log](CHANGELOG.md). Keep keys, official files, prices, headlines and logs private.
 
 Timing, scoring and fair play follow the qualifier guide (pp. 1–4). Account and client behavior follow the round’s bot guide (§§5–6).

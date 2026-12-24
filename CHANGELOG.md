@@ -1,6 +1,56 @@
-# Changelog
+# Challenge log
 
-## Through round 8
+I use the qualifier’s reported return, full-session Sharpe and completed trade count for each round. Each simulation starts fresh. Replay comparisons are hypothetical.
+
+## Challenge 1 · Three-day reversal
+
+**Return +0.61% · Sharpe 1.35 · 24 trades**
+
+I bought after three straight down days and shorted after three up days. My longs carried the round while my shorts lost money. I now check each side separately.
+
+## Challenge 2 · Macro and trade policy
+
+**Return +1.26% · Sharpe 2.97 · 19 trades**
+
+I traded when macro and trade policy news agreed, starting with one lot and adding a second in the afternoon. My afternoon trades earned more before costs, but my morning trades earned more per lot-hour.
+
+## Challenge 3 · Month-end inventories
+
+**Return +0.96% · Sharpe 1.85 · 25 trades**
+
+Around the turn of the month, I bought on negative pre-open inventory news and shorted when it was absent. My longs won less often than my shorts but earned nearly four times as much.
+
+## Challenge 4 · Negative news after a rise
+
+**Return +0.26% · Sharpe 2.06 · 29 trades**
+
+I shorted negative supply, energy or geopolitical news only when the price was above its level four days earlier. In replay, that filter cut my orders from 102 to 58 and slightly improved profit.
+
+## Challenge 5 · Delayed trade policy signal
+
+**Return +3.74% · Sharpe 3.48 · 67 trades**
+
+I waited one extra trading day, then shorted two lots on strong negative trade policy news or bought one otherwise. When I replayed the same signals at the first opportunity, the strategy lost money.
+
+## Challenge 6 · Midday analyst news
+
+**Return +0.41% · Sharpe 1.68 · 63 trades**
+
+I bought on the first positive midday analyst report. In replay, my three-hour exit had a higher Sharpe than a two-hour exit with immediate fills. When I delayed both fills by an hour, two hours worked better.
+
+## Challenge 7 · Energy costs and price reversals
+
+**Return +0.21% · Sharpe 0.43 · 66 trades**
+
+I traded against energy cost news and three-day price streaks, doubling up when both signals agreed. They agreed only five times. In replay, I earned more with a one-lot cap at every delay I tested.
+
+## Challenge 8 · Friday demand
+
+**Return +1.89% · Sharpe 4.39 · 29 trades**
+
+I used Thursday’s after-close demand news to size Friday’s trade. I bought three lots if there was no negative report, shorted one on a strong negative and skipped weak negatives. Six longs made up 69% of my profit, so I’m cautious about sizing up again.
+
+## Research changes through round 8
 
 - I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
 - I test news signals against trading the same weekday regardless of the headline.

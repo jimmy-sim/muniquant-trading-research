@@ -18,6 +18,6 @@ python3 -m unittest discover -s tests -q
 
 I compare each idea with a simpler rule. Does it still win if my order is late or I remove the best trade? I write down what would change my mind before I test the shortlist on unseen dates.
 
-Competition data, API keys and live logs stay out of Git.
+I record each strategy, result and lesson in my [challenge log](CHANGELOG.md). Raw market data, API keys and live logs stay out of Git.
 
-[Research notes](RESEARCH.md) · [Round checklist](OPERATOR.md) · [News exercise](training/README.md) · [Changelog](CHANGELOG.md)
+[Research notes](RESEARCH.md) · [Round checklist](OPERATOR.md) · [News exercise](training/README.md)
