@@ -163,3 +163,18 @@ def fixture(size=1040, seed=811):
         days.append(Day(day, tuple(path), tuple(events)))
         day = next_day(day)
     return History(tuple(days), hashlib.sha256(repr(days).encode()).hexdigest())
+
+
+def response_fixture(size=1040, seed=811):
+    """Owned example. At 11:00 the second event predicts moves starting at noon."""
+    days = []
+    last = 2500.
+    for day in fixture(size, seed).days:
+        signal = day.events[-1]
+        path = [last]
+        for i in range(HOURS):
+            effect = 2 * signal.sentiment if signal.slot < i <= signal.slot + 3 else 0
+            last += day.prices[i+1] - day.prices[i] + effect
+            path.append(last)
+        days.append(Day(day.date, tuple(path), day.events))
+    return History(tuple(days), hashlib.sha256(repr(days).encode()).hexdigest())

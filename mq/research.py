@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 
-from . import backtest, history, intraday, news_timing, scoring, signals
+from . import backtest, fills, history, intraday, news_timing, opening, scoring, selection, signals, stability
 from .backtest import FIELDS, Infeasible, Market, Timing, hourly_sharpe, marks, run, timing_summary
 from .history import fixture, read_history
 from .signals import (SCHEDULES, Rule, boundary_support, build, categories,
@@ -25,7 +25,8 @@ HORIZON = 170
 def code_id():
     sha = hashlib.sha256()
     for name in (__file__, history.__file__, scoring.__file__, signals.__file__, backtest.__file__,
-                 intraday.__file__, news_timing.__file__):
+                 intraday.__file__, news_timing.__file__, fills.__file__, selection.__file__,
+                 stability.__file__, opening.__file__):
         sha.update(hashlib.sha256(Path(name).read_bytes()).digest())
     return sha.hexdigest()
 
@@ -195,7 +196,9 @@ def delayed_checks(days, starts, horizon, timing, draws, selection):
     return results
 
 
-def screen(data, timing, horizon=HORIZON, draws=DRAWS):
+def screen(data, timing, horizon=HORIZON, draws=DRAWS, *, fresh=None, personal=None):
+    if personal is not None and fresh is None:
+        raise ValueError("A personal timing comparison requires --fresh-pairs")
     if horizon < 3 or len(data.days) < horizon * 5 + 20:
         raise ValueError("Need 20 warmup days, two discovery blocks, two validations and one holdout")
     # Discard held-out observations before building or choosing any feature.
@@ -237,12 +240,21 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS):
     discovery["timing_check"] = news_timing.discover(training)
     delayed = delayed_checks(earlier, [cut, cut+horizon], horizon, timing, draws,
                              discovery["timing_check"]["selected"])
-    return dict(version=6, code=code_id(), history=data.digest, days=len(data.days), delayed=delayed,
+    validation["stability"] = selection.signal_checks(
+        earlier, features, [cut, cut+horizon], horizon,
+        [dict(kind="daily", label=r.label, rule=asdict(r)) for r in shortlist], validation["results"])
+    record = dict(version=10, code=code_id(), history=data.digest, days=len(data.days), delayed=delayed,
                 intraday=reaction, extra_tests=2*len(reaction),
                 pending_news=data.pending, horizon=horizon, draws=draws, seed=SEED,
                 timing=asdict(timing), market=asdict(Market()), fields=FIELDS,
                 categories=cats, tested=len(tried), discovery=discovery, validation=validation,
                 order=[r.label for r in ordered], shortlist=[asdict(r) for r in shortlist])
+    if fresh is not None:
+        settings = dict(cats=cats, agreement=agreement, batch_category=batch_cat)
+        record["fresh"] = selection.screen(earlier, rules, settings,
+            discovery["timing_check"]["selected"], shortlist[0].label,
+            horizon, fresh, draws, SEED, personal=personal)
+    return record
 
 
 def reveal(data, frozen):
@@ -253,11 +265,20 @@ def reveal(data, frozen):
     check = compare(data.days, rules, [len(data.days) - h], frozen["categories"],
                     Timing(**frozen["timing"]), h, frozen["draws"], frozen["discovery"]["agreement"],
                     frozen["discovery"]["batch_category"])
+    features = build(data.days, frozen["categories"], frozen["discovery"]["agreement"],
+                     frozen["discovery"]["batch_category"])
+    check["stability"] = selection.signal_checks(
+        data.days, features, [len(data.days)-h], h,
+        [dict(kind="daily", label=r.label, rule=asdict(r)) for r in rules],
+        check["results"], frozen["validation"]["stability"])
     reaction = intraday.compare(data.days, [len(data.days) - h], h)
-    selection = frozen["discovery"]["timing_check"]["selected"]
+    after_close = frozen["discovery"]["timing_check"]["selected"]
     delayed = delayed_checks(data.days, [len(data.days)-h], h, Timing(**frozen["timing"]),
-                             frozen["draws"], selection)
-    return dict(final=check, order=[r.label for r in rules], intraday=reaction, delayed=delayed)
+                             frozen["draws"], after_close)
+    result = dict(final=check, order=[r.label for r in rules], intraday=reaction, delayed=delayed)
+    if "fresh" in frozen:
+        result["fresh"] = selection.reveal(data.days, frozen["fresh"])
+    return result
 
 
 def fmt(v):
@@ -366,14 +387,18 @@ def report(record, final=None):
     part = final["final"] if final else record["validation"]
     title = "Final historical check in frozen order" if final else "Validation before final check"
     lines = [f"# {title}", "", "Private offline simulations. No platform points or live orders.", "",
-             f"{record['tested']} named variants tried. "
+             f"Daily screen · {record['tested']} named variants tried. "
              f"{len(record['validation']['results']) + len(record['validation']['rejected'])} "
              f"validated. {record['horizon']} days per block. {record['draws']} timing draws.",
-             "Frozen comparison list · " + ", ".join(chosen), "",
+             "Frozen daily comparison list · " + ", ".join(chosen), "",
              "A star marks a frozen comparison. Review weaknesses before selecting a rule.",
              "Points use hypothetical fields " + ", ".join(f"({a}, {b})" for a, b in FIELDS) + ".",
              "Ranking uses the lowest validation block average across these fields. See RESEARCH.md.", ""]
+    if "fresh" in record:
+        lines.extend(selection.table(record["fresh"], final["fresh"] if final else None))
     lines.extend(decision_lines(record, final))
+    lines.extend(stability.evidence_table(part.get("stability", {}), chosen,
+                                          title="Daily baseline signal deterioration"))
     info = record["discovery"]
     if info.get("batch_category"):
         cat = info["batch_category"]
@@ -499,6 +524,39 @@ def record_final(folder, data):
 
 def brief(record, final=None):
     part = final["final"] if final else record["validation"]
+    if "fresh" in record:
+        decision = record["fresh"]["decision"]
+        fresh = record["fresh"]
+        print("Fresh checks ·", decision["lead"] or "No supported lead",
+              "· alternative", decision["fallback"] or "none",
+              "·", fresh["discovery"]["new_trials"], "new event variants tried")
+        tested = final["fresh"] if final else fresh["validation"]
+        opening_info = fresh["discovery"].get("opening")
+        if opening_info:
+            print("Weekday opening contrasts ·", opening_info["tested"], "checked ·",
+                  opening_info["selected"] or "none advanced")
+        if decision.get("challenger"):
+            print("Higher average validation Sharpe ·", decision["challenger"],
+                  "· comparison only")
+        for name, cases in sorted(tested["timing_check"].get("comparisons", {}).items()):
+            issues = sorted({flag for r in cases for flag in r["flags"]})
+            if issues:
+                print("Lead vs", name, "·", ", ".join(issues))
+        for spec in decision["shortlist"]:
+            name = spec["label"]
+            rows = tested["rows"].get(name, [])
+            print(name, " · ".join(f"SR {fmt(r['sr'])}, {r['closes']} closes" for r in rows)
+                  or tested["rejected"].get(name, "unavailable"))
+            personal = tested.get("personal_check", {})
+            if name in personal.get("rejected", {}):
+                print("  Personal timing excluded ·", personal["rejected"][name])
+            for i, check in enumerate(personal.get("rows", {}).get(name, []), 1):
+                if check["flags"]:
+                    print("  Personal timing block", i, "·", ", ".join(check["flags"]))
+            warning = stability.warnings(tested.get("stability", {}), name)
+            if warning:
+                print("  Review before use ·", warning)
+        print("Separate daily comparison")
     print(f"{record['days']} days, post-history news count {record['pending_news']}, "
           f"{record['tested']} variants plus {record.get('extra_tests',0)} intraday checks. Historical simulation only.")
     if "timing_check" in record["discovery"]:
@@ -513,25 +571,37 @@ def brief(record, final=None):
         rows = part["results"][key]
         print(key, " · ".join(f"SR {fmt(r['sr'])}, {r['closes']} closes" for r in rows),
               risks(rows))
+        warning = stability.warnings(part.get("stability", {}), key)
+        if warning:
+            print("  Review before use ·", warning)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     commands = p.add_subparsers(dest="action", required=True)
-    commands.add_parser("demo", help="Original fixture with invented timing, no files written")
+    demo = commands.add_parser("demo", help="Original fixture with invented timing, no files written")
+    demo.add_argument("--fresh", action="store_true", help="Plant a delayed intraday response")
     for action in ("screen", "reveal"):
         sub = commands.add_parser(action)
         sub.add_argument("--history", required=True, type=Path)
         sub.add_argument("--out", required=True, type=Path)
         if action == "screen":
             sub.add_argument("--timing", required=True, type=Path)
+            sub.add_argument("--fresh-pairs", type=Path,
+                             help="Additional cross-strategy evaluation using paired idle samples")
+            sub.add_argument("--personal-pairs", type=Path,
+                             help="Sensitivity check on the frozen shortlist with personal timings")
             sub.add_argument("--horizon", type=int, default=HORIZON)
             sub.add_argument("--draws", type=int, default=DRAWS)
     args = p.parse_args()
     try:
         if args.action == "demo":
-            data = fixture()
-            record = screen(data, Timing((1,), (0, 0, 0, 1)), draws=5)
+            data = history.response_fixture() if args.fresh else fixture()
+            if args.fresh:
+                profile = fills.Fresh(((0, 740), (1, 790), (1, 820), (1, 950)), ((2, 1300),))
+                record = screen(data, Timing((2,), (0, 1, 1, 1)), draws=5, fresh=profile)
+            else:
+                record = screen(data, Timing((1,), (0, 0, 0, 1)), draws=5)
             print("Original synthetic demonstration, invented delays. Validation")
             brief(record)
             print("Final comparison in frozen order")
@@ -542,7 +612,10 @@ def main():
             if args.out.exists():
                 raise FileExistsError("Run directory exists. Use its existing report.")
             timing = Timing(**json.loads(args.timing.read_text()))
-            record = screen(data, timing, args.horizon, args.draws)
+            fresh = fills.Fresh(**json.loads(args.fresh_pairs.read_text())) if args.fresh_pairs else None
+            personal = (fills.Fresh(**json.loads(args.personal_pairs.read_text()))
+                        if args.personal_pairs else None)
+            record = screen(data, timing, args.horizon, args.draws, fresh=fresh, personal=personal)
             record["utc"] = datetime.now(timezone.utc).isoformat()
             record_screen(args.out, record)
             brief(record)

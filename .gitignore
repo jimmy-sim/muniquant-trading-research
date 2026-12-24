@@ -18,6 +18,11 @@
 !/mq/research.py
 !/mq/intraday.py
 !/mq/news_timing.py
+!/mq/fills.py
+!/mq/filters.py
+!/mq/opening.py
+!/mq/selection.py
+!/mq/stability.py
 !/tests/
 !/tests/test_scoring.py
 !/tests/test_replay.py
@@ -26,6 +31,11 @@
 !/tests/test_research.py
 !/tests/test_intraday.py
 !/tests/test_news_timing.py
+!/tests/test_selection.py
+!/tests/test_filters.py
+!/tests/test_opening.py
+!/tests/test_stability.py
+!/tests/test_opportunity.py
 /private/
 /History/
 *.zip
