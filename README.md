@@ -15,12 +15,18 @@ network, keys or platform actions. Tested locally with Python 3.13.
 python3 -m unittest discover -s tests -v
 python3 -m mq.rehearse
 python3 -m mq.research demo
+python3 -m mq.research demo --fresh
 ```
 
-Keep [the checklist](OPERATOR.md) visible. This local working copy also has
-a [schedule](private/PLAN.md), [ledger](private/QUALIFIER.md),
-[practice debrief](private/practice/debrief.md) and
-[execution review](private/latency/README.md) outside Git.
+The last command plants a response one hour after an intraday release.
+It compares daily decisions with event triggers and reports how waiting
+for account confirmation changes the simulated result. This uses invented
+data and timing. The [fresh-check study](RESEARCH.md#fresh-checks-across-strategy-types)
+explains how to compare candidates and keep the last block out of selection.
+
+See the [operator checklist](OPERATOR.md) and [engineering log](CHANGELOG.md).
+The working Mac keeps the schedule, ledger, debriefs and execution evidence
+under `private/`. The tests and synthetic demos run without those files.
 
 After every round, Codex independently [reviews the evidence](RESEARCH.md#between-attempts),
 implements useful offline fixes and verifies them before recommending another
@@ -30,8 +36,14 @@ controls Start, credentials, activation and any emergency close.
 For a new round, follow [the research procedure](RESEARCH.md). The new
 replay checks all hourly bars, compares delayed fills, records a shortlist
 and withholds performance on the last block until a separate command.
+The [signal review](RESEARCH.md#signal-deterioration) compares one-lot
+direction, costs and a one-bar delay across consecutive windows. Read
+the warnings for each leg before choosing a combination.
+For larger positions the [sizing check](mq/fills.py) measures the extra
+profit at identical quotes, then replays the one-lot cap on its own order
+schedule. Review dependence on the best stretch of added exposure.
 The original small example below remains a hand-check of accounting.
-Private [evidence notes](private/EVIDENCE.md) track who did what.
+Local evidence notes in `private/EVIDENCE.md` track who did what.
 
 ## Scheduled execution
 
@@ -245,5 +257,8 @@ such as unexpected direction, excess lots, repeated rejects or a failed close.
 all secrets out of commands, chat, logs, images, notebooks and Git. Use only
 authorized data and the documented client. Through the deadline never share
 live paths or headlines with other teams or use theirs, even for finished
-challenges. Never bypass controls. Keep the repo local and private pending
-permission and Jimmy's review. Recheck separate final rules if invited.
+challenges. Never bypass controls. Keep the GitHub repository private.
+Only reviewed project code, synthetic examples, tests and documentation
+belong in Git. Keep organizer files, competition data, access details and
+session records on the Mac. Public release requires permission and Jimmy's
+review. Recheck separate final rules if invited.
