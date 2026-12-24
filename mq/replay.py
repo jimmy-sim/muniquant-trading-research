@@ -97,6 +97,6 @@ def replay(bars: Iterable[Bar], config: Config = Config(),
 
 
 def fixture() -> list[Bar]:
-    """Original five-mark tape. The first big jump precedes our entry."""
+    """Five marks. The first jump happens before entry."""
     return [Bar(0, 100, 1), Bar(1, 110, 0), Bar(2, 112, 0),
             Bar(3, 109, 0), Bar(4, 109, 0)]

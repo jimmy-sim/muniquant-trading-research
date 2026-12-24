@@ -1,9 +1,6 @@
-"""Your optional 15-minute exercise. No external packages or data needed.
+"""Compound hourly returns after entry at the end of H1.
 
-Implement net_bp below, then run this file. Enter hourly moves as bp.
-Assume end-of-H1 entry. A close at H3 holds H2 and H3. Charge 20 bp
-on the original position once, at exit. Compute the exact compounded result.
-The input has five hours so there is an extra unheld observation after H4.
+An H3 exit includes H2 and H3. Deduct 20 bp on entry value once at exit.
 """
 
 import csv
@@ -14,14 +11,14 @@ from statistics import mean
 
 def net_bp(moves, exit_hour):
     """Return one net event outcome in bp, as a number. Valid exits are 2, 3, 4."""
-    # Replace the line below. You can use a short loop or math.prod.
+    # Replace this line with a loop or math.prod.
     return None
 
 
 def check():
     cases = [
         ((800, 40, 0, 0, 0), 2, 20.0, "The H1 jump was over before entry."),
-        ((-900, 40, 0, 0, 0), 2, 20.0, "Changing H1 must not change your answer."),
+        ((-900, 40, 0, 0, 0), 2, 20.0, "Changing H1 must leave the return unchanged."),
         ((10, 0, 0, 0, 0), 4, -20.0, "A flat hold pays only one round-trip cost."),
         ((0, 100, -100, 700, 0), 3, -21.0, "Compound growth factors. Stop at H3."),
         ((0, 0, 0, 45, -800), 4, 25.0, "Include H4, exclude H5."),

@@ -1,38 +1,32 @@
-# One attempt · keep open beside the platform
+# My round checklist
 
-- [ ] **Codex before recommending Start** · independently [review the previous attempt](RESEARCH.md#between-attempts), fix and test useful changes, record remaining risks.
-- [ ] Reserve 2 hours. Check power, wake settings and Wi-Fi. Open the private decision draft.
-- [ ] Jimmy alone handles link, Start, keys and activation. Use the private hidden prompt only. Keep secrets out of chat, commands, files and screenshots.
-- [ ] Reuse a working credential. A new strategy runs on the Mac and needs no new row. The platform reported a ten-bot cap even with all rows paused. Never assume pausing frees a slot.
-- [ ] Before Start verify read access, zero lots, no open orders or protection, and no other trading process. Name the chosen access mode. Keep old rows paused and recheck after Start. See organizer AI_BOT_GUIDE.md §§5–6 and guide p. 2.
-- [ ] Confirm challenge. Start once. Set alarms for +40, +50, +55. No pause or restart (pp. 1–2).
-- [ ] 00–05  Unzip History privately. Share local path + time left. Read AI_BOT_GUIDE.md first.
-- [ ] Inspect template, client, hourly/daily spans, gaps and news. When is each field knowable?
-- [ ] Compare client and guide with practice. Run the [offline client check](README.md#scheduled-execution).
-- [ ] Verify first fill timing, fees, lots, limits and horizon. Smoke test the simplest baseline.
-- [ ] If absence can trigger an order, compare an explicit signal and test missing, thin and mistimed batches.
-- [ ] 05–15  Jimmy states a hypothesis + falsifier. [Screen](RESEARCH.md) prices, news and calendar on earlier data.
-- [ ] 15–25  Check first executable bar, distinct dates, regime changes and net hourly correlations.
-- [ ] 25–35  Compare exits, sides, blends, news timing and one lot. [Check the higher-average alternative](RESEARCH.md#comparing-the-lead-with-a-higher-average). Record variants, fallback and what would change the choice.
-- [ ] Test [news against weekday alone](RESEARCH.md#does-news-add-anything-to-the-weekday). Check both sides and flag any change in profitability or preference under personal API delays.
-- [ ] Compare [optional filters](RESEARCH.md#does-an-optional-filter-help) with the same valid unfiltered trades. Check what was skipped, changed fill timing and activity credit. Keep all safety guards.
-- [ ] 35–45  Reveal final block once. Check net Sharpe, closes, field scenarios, drawdown and net without best trade.
-- [ ] Review [signal warnings](RESEARCH.md#signal-deterioration) for each leg and the fallback. Explain any extra risk versus one lot.
-- [ ] Compare opening and scheduled delays separately. Stress fills 1–3 bars late and double costs.
-- [ ] 45–50  Jimmy chooses rule + fallback. Verify size, entry, last exit and intervention triggers.
-- [ ] Confirm sole control for any advance read with a bot key. Personal access requires exclusive control and always uses fresh checks. Never change mode on an error.
-- [ ] 50–55  Smoke test. If unready, use tested fallback. Freeze chosen version and forecast.
-- [ ] 55–60  Jimmy runs the official client locally. Match the selected mode, account check, feed and strategy. Keep the computer awake.
-- [ ] Bot key — verify just its row is green AND Active (p. 2). With personal access keep every bot paused, check Terminal and My account, and verify feed authentication before any order. Recheck before live because toggles may reset.
-- [ ] Live starts automatically. About 17 real minutes. Track simulated hours separately (p. 1).
-- [ ] Check first action, read age, submit and reply times, actual lots, rejects, fills and closes.
-- [ ] Intervene only as agreed. Deactivate blocks that bot's orders (p. 2). Personal access has no separate bot switch. Stop the local program with Control-C. Neither action closes open lots. Check for in-flight fills, positions and orders before handling any emergency close.
-- [ ] History → fills. My account → equity and remaining lots. Verify flat after Close (video).
-- [ ] Count only positions opened, held through ≥1 hourly bar and closed (p. 3).
-- [ ] Browser drops → reload, keep bot running. Clock continues. Escalate sanitized errors (p. 4).
-- [ ] Start the offline review on the terminal event. Check final tick coverage and frozen forecast. Mark missing platform numbers pending and proceed without asking Jimmy.
-- [ ] Audit fill lags against arriving ticks. Keep initial, fixed-time and rolling checks separate. Leave repeated quote matches unknown.
-- [ ] Compare reported Sharpe with before-fill marks from the first tick and the full after-fill series.
-- [ ] Update ledger and contribution notes for every attempt. Official points come later (pp. 2–4).
-- [ ] Codex tests improvements, [records the review](RESEARCH.md#between-attempts) under the finished slot and checks for outstanding reviews. Keep the next timer off.
-- [ ] Codex [commits and pushes](RESEARCH.md#private-github-checkpoint) reviewed changes after each round. Verify private GitHub main and save the local receipt.
+## Before I press Start
+
+- [ ] Set aside two hours. Check power, Wi-Fi and sleep settings.
+- [ ] Confirm the round, zero lots, no orders, stops or targets, and no other trading process. Pause old bots. Recheck after Start.
+- [ ] Keep my key in the hidden Terminal prompt. Start is irreversible. The live simulation begins automatically after 60 minutes.
+
+## My first hour
+
+| Minutes | Task |
+| --- | --- |
+| 0–5 | Open History locally. Check the guide, client, bar times, costs and position limits. |
+| 5–15 | Write down my hypothesis and what would disprove it. Run the [screen](RESEARCH.md#when-an-attempt-starts). |
+| 15–35 | Compare rules after costs. Check late fills, one lot, missing news and the result without the best trade. |
+| 35–45 | Record my preferred rule and fallback. Reveal the final block once. Check drawdown and completed trades. |
+| 45–55 | Choose size, exit and stop conditions. Test the exact callback offline. Save the rule, forecast and rejected alternative. |
+| 55–60 | Launch locally. Verify account, feed and active bots before the first order. |
+
+## Live
+
+- [ ] **Personal key** — Keep every named bot paused. Use fresh account checks and verify the authenticated feed.
+- [ ] **Bot key** — Only my chosen bot should be green and Active. Advance checks require exclusive control.
+- [ ] Watch the first fill, positions, rejects, completed trades and time left. If the browser drops, reload it and leave the client running.
+- [ ] **Emergency stop** — Stop the local process with Control-C. For a bot key, deactivate the bot too. Open positions remain. Check pending fills, orders and lots before closing anything manually.
+
+## After the close
+
+- [ ] Confirm I’m flat with no open orders. Reconcile the last tick, fills and equity with the platform. Leave unavailable figures pending.
+- [ ] [Review the round](RESEARCH.md#between-attempts), test changes and save one lesson. Keep keys, official files, prices, headlines and logs private.
+
+Timing, scoring and fair play follow the qualifier guide (pp. 1–4). Account and client behavior follow the round’s bot guide (§§5–6).

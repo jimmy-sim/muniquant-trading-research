@@ -129,22 +129,15 @@ def history_table():
 
 
 BRIEF = """
-FLIGHT  |  Synthetic news study. No internet, account, keys or real attempts.
+Earnings news · offline exercise
 
-Every day starts with one positive earnings headline. At publication you also
-know whether management raised guidance. The 120 historical mean returns are
-H1 +120, H2 +35, H3 +10 and H4 -8 bp. They are separate hourly returns.
-100 bp = 1%. Earliest entry is the END of H1. Round trip costs 20 bp once.
+Each day starts with positive earnings news. Guidance is known at publication.
+Mean returns by hour over 120 days are +120, +35, +10 and -8 bp (100 bp = 1%).
+Entry is at the end of H1. Which exit looks best after a 20 bp round trip?
 
-First, on paper: approximate the net bp from exiting after H2, H3 or H4.
-Which would you test? What would make you abandon it? Then check with [1].
-
-Model: long the full starting equity for the day. Enter at the H1 close.
-No leverage or lot constraints. A 12-hour day includes all flat hours.
-The fee is deducted at exit against entry notional. H5 is for delay stress.
-This drill uses invented assumptions. Do not apply them to the official client.
-The new sample has ten days, exactly five with raised guidance. One position
-per qualifying day. No overlapping signals. Aim to defend your choice.
+I model one long position per qualifying day using the day's starting equity.
+I charge the fee at exit on entry value and count all 12 hours, including flat
+hours. The ten new days have five guidance raises. All data are synthetic.
 """
 
 KEY = """
@@ -153,18 +146,12 @@ Approximate net per trade in bp, from an entry at the end of H1
  B    +35 + 10 - 20         = +25
  C    +35 + 10 - 8 - 20     = +17
 
-The full H1 jump happened before entry. Compare the total earned during
-the holding period to ONE round-trip cost. The extra hour from H2 to H3
-adds 10 bp on average. We still need to examine dispersion and timing.
+H1 ends before entry. For the exact return, compound the hours held for each
+event, subtract 20 bp once, then average across events.
 
-Exact method: for each event multiply the hourly growth factors you held,
-subtract 1, convert to bp and subtract 20. Average those event results.
-Multiplying the means misses the relationships between hours.
-
-Scoring drill: with benchmarks -2 and 3, SR 2.5 and five closes yield
-90.10 x 5/8 = 56.31 points. SR 1 and eight closes yield 60.40 points.
-Moving only the lower benchmark to -1 reverses the preference, 54.77 versus
-50.50. The field is unknown, so do not use these as forecasts.
+With benchmark Sharpes of -2 and 3, a Sharpe of 2.5 over five closes earns
+56.31 points. A Sharpe of 1 over eight earns 60.40. Changing the lower bound
+to -1 reverses the order. These are hypothetical scores.
 """
 
 
@@ -209,8 +196,8 @@ def decide(folder):
         ("pick", "Choose A, B, C, D or F"),
         ("hypothesis", "Why should it work? Give one historical number"),
         ("forecast", "Predict net direction and completed trades over ten days"),
-        ("rejected", "Strongest alternative and why you rejected it"),
-        ("falsifier", "Which observation would change your mind?"),
+        ("rejected", "Best alternative and why I passed"),
+        ("falsifier", "What would change my mind?"),
     ]:
         value = ask(label, RULES if field == "pick" else None)
         if value is None:
@@ -225,7 +212,7 @@ def decide(folder):
 def review(folder):
     path = folder / "decision.json"
     if not path.exists():
-        return "No decision saved. Choose 3 to commit your forecast before the reveal."
+        return "No decision saved. Choose 3 to save a forecast first."
     record = json.loads(path.read_text(encoding="utf-8"))
     if record["version"] != VERSION:
         return "This decision needs its original drill version. Preserve the record."
@@ -233,8 +220,8 @@ def review(folder):
     csv_path = folder / "ten_days.csv"
     if not csv_path.exists():
         save_csv(csv_path, data)
-    lines = ["TEN NEW DAYS   |   synthetic, unscored   |   * marks your frozen choice",
-             f"Your pick     {record['pick']}   {record['rule']}",
+    lines = ["Ten new days · synthetic, unscored · * marks the saved rule",
+             f"My pick       {record['pick']}   {record['rule']}",
              f"Rationale     {record['hypothesis']}", f"Prediction    {record['forecast']}",
              f"Alternative   {record['rejected']}", f"Falsifier     {record['falsifier']}",
              "", "     Net return    SR    closes   pts [-2,3]   pts [-5,8]   net +1h"]
@@ -252,7 +239,7 @@ def review(folder):
         "shifts both fills one hour later. The two point columns use hypothetical",
         "benchmark ranges. Only the starred decision was made before the reveal.",
         "The remaining results are comparisons on the same path. One path is noisy.",
-        "Read ten_days.csv to audit a trade. Use 5 to save your debrief.",
+        "Trades are in ten_days.csv. Choose 5 to save a debrief.",
     ])
     text = "\n".join(lines)
     if not (folder / "review.txt").exists():
@@ -266,18 +253,18 @@ def debrief(folder):
         print(path.read_text(encoding="utf-8"))
         return
     if not (folder / "review.txt").exists():
-        print("Review your outcome with 4 before writing the debrief.")
+        print("Choose 4 to review the result first.")
         return
     lines = [datetime.now(timezone.utc).isoformat(timespec="seconds") + "  |  synthetic drill"]
-    for prompt in ["Which prediction held up or failed?", "What did you personally test or code?",
-                   "One change for practice, and what ten days cannot establish?"]:
+    for prompt in ["What surprised me?", "What did I test or code?",
+                   "What would I change, and what can't ten days tell me?"]:
         answer = ask(prompt)
         if answer is None:
             return
         lines.extend((prompt, answer, ""))
     with path.open("x", encoding="utf-8") as output:
         output.write("\n".join(lines))
-    print("Saved lesson.txt. You're done. Keep your original forecast intact.")
+    print("Saved lesson.txt. Original forecast preserved.")
 
 
 def prepare(folder):

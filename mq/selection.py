@@ -662,7 +662,7 @@ def table(record, final=None):
     elif final is not None and d["lead"] in latest["rejected"]:
         title = "Lead infeasible in the reserved check"
     lines = ["## Fresh account checks across strategy types", "", f"**{title}.** "
-             "The daily comparison below is a separate baseline. Only Jimmy can select a live rule.",
+             "The daily comparison below is a separate baseline.",
              "", f"{info['new_trials']} additional event variants in discovery. "
              f"{len(record['specs'])} plans tested in validation, including prior rules. "
              f"{record['n']} draws per block with {len(pr['reusable'])} short and "

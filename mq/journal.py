@@ -11,50 +11,46 @@ ATTEMPTS = ("practice", *(f"c{i:02}" for i in range(1, 15)))
 # C01–C08 already have debriefs and reviews filed under the next slot.
 FOLLOW_UP = ATTEMPTS[9:]
 
-REVIEW = """# Between attempts · Codex review
-Complete this independently before recommending Start. Use sanitized evidence.
-If a clock is already running, protect the timed attempt and record any omissions.
+REVIEW = """# Before the next round
 
-- Earlier results, forecasts and surprises | ___
-- Same-signal control, strongest alternative and evidence against a change | ___
-- Execution, fills, cost, scoring, risk and operator issues | ___
-- Edits made, tests run and effects measured | ___
-- Changes deferred or rejected and why | ___
-- Remaining uncertainties and next decision for Jimmy | ___
+- What surprised me | ___
+- Strongest alternative and evidence against a change | ___
+- Execution, costs, scoring and risk | ___
+- Changes, tests and measured effects | ___
+- What I kept and why | ___
+- Open questions | ___
 """
 
-IMPROVEMENTS = """# Post-challenge review
-Codex completes this offline. Keep platform readings separate from estimates.
+IMPROVEMENTS = """# What I learned
 
-- Forecast, outcome, evidence gaps and largest avoidable loss | ___
-- Matched control, strongest alternative and evidence against a change | ___
-- Execution, risk, data quality and scoring checks | ___
-- Change tested, measured effect, regression tests and decision | ___
-- Remaining uncertainty and recommendation for the next decision | ___
+- Forecast, outcome and avoidable losses | ___
+- Matched comparison and strongest alternative | ___
+- Execution, risk, data quality and scoring | ___
+- Change tested, measured effect and decision | ___
+- What I still need to check | ___
 """
 
-BEFORE = """# Decision before live
-Use short phrases. No links, keys, raw headlines or client dumps.
-In the later check, include signal warnings for the rule and its legs, the one-lot comparison and the effect on your choice. Mark missing evidence as unknown.
+BEFORE = """# My decision
+No links, keys, raw headlines or client output. Mark missing evidence as unknown.
 
-- Source (History ID or digest, range, rows, clock, expected live UTC) | ___
-- Jimmy's hypothesis and what would falsify it | ___
-- Later check (split, variants tried, net result, delay stress) | ___
-- Selected rule (version, exact nonsecret settings, entry, exit, size) | ___
-- Prediction (net direction, eligible closes, main risk) | ___
-- Best alternative, evidence for it and reason rejected | ___
-- Fallback version/settings, trigger and intervention limits | ___
+- History (ID or digest, dates, rows, clock, live start in UTC) | ___
+- My hypothesis and what would disprove it | ___
+- Validation (split, variants, net result, delays, weak signals, one-lot comparison) | ___
+- My rule (version, settings, entry, exit, size) | ___
+- Forecast (direction, completed trades, main risk) | ___
+- Best alternative and why I passed | ___
+- Fallback, trigger and intervention limits | ___
 """
 
 AFTER = """# Debrief
-Record missing evidence as unknown. Keep official points in the qualifier ledger.
+Keep estimates separate from platform results. Leave missing results pending.
 
-- Live UTC, deployed version, deviations and reason | ___
-- Platform return, full-path SR, completed trades and source | ___
-- Local reconstruction, gaps, first action, lots, costs, rejects and close | ___
-- Prediction vs outcome, likely explanation and what remains unknown | ___
-- One change for next time, scope and minutes lost | ___
-- Jimmy designed / coded / checked / operated, assistance received | ___
+- Live times in UTC, version and deviations | ___
+- Platform return, Sharpe, completed trades and source | ___
+- Replay, gaps, first order, size, costs, rejects and final position | ___
+- Forecast vs. result and remaining uncertainty | ___
+- What I would change and time lost | ___
+- My contribution and help I received | ___
 """
 
 

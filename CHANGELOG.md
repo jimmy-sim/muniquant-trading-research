@@ -1,15 +1,8 @@
-# Engineering log
+# Changelog
 
-## Through Challenge 8
+## Through round 8
 
-- Added chronological strategy comparisons that set the shortlist before
-  revealing the last historical period. Replays account for spreads, fill
-  delays, position size and completed trades.
-- Added checks for deteriorating signals and for rules that depend on one
-  trade. A weekday control tests whether conditioning on opening news adds
-  information. Separate replays test the effect of personal API delays.
-- Added explicit personal and bot account modes. Personal access requires
-  exclusive control and fresh account checks. Offline tests cover missing
-  fields, unexpected orders, conflicting positions and lost replies.
-- Added independent post-round reviews and a record of which changes reached
-  the private repository. Original market data and session records stay local.
+- I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
+- I test news signals against trading the same weekday regardless of the headline.
+- I replay orders with measured delays and check how much the timing changes my choice.
+- I keep a forecast and a post-round review for every attempt.
