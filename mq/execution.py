@@ -39,9 +39,10 @@ class Check:
     start: float
     end: float
     fields: dict
+    account_only: bool = False
 
     def verify(self, lots):
-        if self.fields["own"] != lots or self.fields["position"] != lots:
+        if self.fields["position"] != lots or (not self.account_only and self.fields["own"] != lots):
             raise Halt("Unexpected bot or team lots")
         return self
 
@@ -88,6 +89,9 @@ class Execution:
     plan(bar_datetime, confirmed_lots) -> bars until decision or None.
     With rolling=True only, the next 1..lead bars may consume the check once.
     A plan is just a read hint. It cannot create, size or time an order.
+    By default, require a bot position distinct from the team's position.
+    Personal-key mode requires explicit exclusive control and fresh reads.
+    No missing field, key error or rejection can switch between the two.
     """
 
     # Local bounds, in wall seconds. Both must hold at use. One bar is 0.5s.
@@ -96,12 +100,15 @@ class Execution:
     MAX_DECISION_AGE = 2.0
 
     def __init__(self, client, record, *, rejected, first, last, version,
-                 solo=False, lot_cap=1, now=monotonic, rolling=False):
+                 solo=False, lot_cap=1, now=monotonic, rolling=False, account_only=False):
         if type(lot_cap) is not int or not 1 <= lot_cap <= 20 or first > last:
             raise ValueError("Invalid position cap or session dates")
         self.client, self.record, self.now = client, record, now
         if type(rolling) is not bool or (rolling and solo is not True):
             raise ValueError("Rolling reads require explicit sole control")
+        if type(account_only) is not bool or (account_only and (solo is not True or rolling)):
+            raise ValueError("Personal access requires sole control and fresh checks")
+        self.account_only = account_only
         self.rolling, self.read_lead = rolling, 0
         self.rejected, self.solo, self.lot_cap = rejected, solo, lot_cap
         self.first, self.last, self.version = first, last, version
@@ -115,8 +122,13 @@ class Execution:
         start = self.now()
         a = self.client.account()
         end = self.now()
-        bot = a.get("bot") if isinstance(a, dict) else None
-        if not isinstance(bot, dict) or type(bot.get("position")) is not int:
+        if not isinstance(a, dict):
+            raise Halt("Incomplete account or limits")
+        bot = a.get("bot")
+        if self.account_only:
+            if "bot" in a:
+                raise Halt("Expected personal access, found a bot field")
+        elif not isinstance(bot, dict) or type(bot.get("position")) is not int:
             raise Halt("Bot position unavailable")
         data = numbers(a, "position", "equity", "cash", "trades", "pnl",
                        "completed_trades", "max_clip", "position_limit")
@@ -126,7 +138,9 @@ class Execution:
             raise Halt("Incomplete account or limits")
         if a.get("open_orders") or a.get("stop") or a.get("take_profit"):
             raise Halt("Unexpected resting orders or protection")
-        return Check(start, end, dict(own=bot["position"], **data))
+        if not self.account_only:
+            data["own"] = bot["position"]
+        return Check(start, end, data, account_only=self.account_only)
 
     def _discard(self):
         # Drain an already-running read before a different REST call. A stale
@@ -306,13 +320,16 @@ class Execution:
             self.record("scheduled", step=step, due=step + lead)
 
     def run(self, decide, *, plan=None):
+        if self.account_only and plan is not None:
+            raise ValueError("No advance reads with personal access")
         if self.used or (plan is not None and self.solo is not True):
             raise ValueError("Use a new session and opt into sole control for early reads")
         self.used = True
         try:
             initial = self._read().verify(0)
             self.record("initial", version=self.version, early=plan is not None,
-                        lot_cap=self.lot_cap, **initial.fields)
+                        lot_cap=self.lot_cap, scope="team" if self.account_only else "bot",
+                        **initial.fields)
             with ThreadPoolExecutor(max_workers=1) as pool:
                 for msg in self.client.stream(on_reconnect=self._disconnect):
                     kind = msg.get("type")

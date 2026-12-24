@@ -44,7 +44,7 @@ class Feed:
         yield json.dumps(dict(type="finished"))
 
 
-def run_once(early, *, measure=False, lose_reply=False):
+def run_once(early, *, measure=False, lose_reply=False, account_only=False):
     import httpx
     from muniquant_client import Client, Rejected
 
@@ -58,8 +58,11 @@ def run_once(early, *, measure=False, lose_reply=False):
             reads += 1
             if measure and reads > 1:
                 sleep(.777 if reads == 2 else .260)
-            return httpx.Response(200, json=dict(position=fills, bot=dict(position=fills),
-                                                 equity=1e6, position_limit=20, max_clip=5))
+            account = dict(position=fills, equity=1e6, position_limit=20, max_clip=5,
+                           open_orders=[], stop=None, take_profit=None)
+            if not account_only:
+                account["bot"] = dict(position=fills)
+            return httpx.Response(200, json=account)
         assert request.method == "POST" and request.url.path == "/orders"
         times.append(ms(monotonic() - feed.signal_time))
         body = json.loads(request.content)
@@ -88,7 +91,8 @@ def run_once(early, *, measure=False, lose_reply=False):
     with httpx.Client(transport=httpx.MockTransport(handler), base_url=url) as http:
         with Client(url, "offline-fixture", http=http, connect=lambda _: feed, sleep=lambda _: None) as c:
             day = date(2026, 3, 2)
-            engine = Execution(c, record, first=day, last=day, solo=early,
+            engine = Execution(c, record, first=day, last=day, solo=early or account_only,
+                               account_only=account_only,
                                version="transport-test", rejected=Rejected)
             engine.run(decide, plan=plan if early else None)
     assert (reads, fills, len(payloads)) == (3, 1, 2 if lose_reply else 1)
@@ -96,7 +100,11 @@ def run_once(early, *, measure=False, lose_reply=False):
     records = [json.loads(line) for line in journal]
     assert records[-1] == {"kind": "finished", "last_verified_lots": 1,
                            "terminal": "finished", "last_step": 4}
-    assert [r["own"] for r in records if r["kind"] == "confirmed"] == [1]
+    assert [r["position"] for r in records if r["kind"] == "confirmed"] == [1]
+    if account_only:
+        assert records[0]["scope"] == "team" and all("own" not in r for r in records)
+    else:
+        assert [r["own"] for r in records if r["kind"] == "confirmed"] == [1]
     source = next(r["source"] for r in records if r["kind"] == "intent")
     if measure and early:
         assert source == "ready"
@@ -112,7 +120,9 @@ def main():
     run_once(False)
     run_once(True)
     run_once(True, lose_reply=True)
-    print("Offline client passed. The injected lost reply produced one fill with one request ID.")
+    run_once(False, account_only=True)
+    run_once(False, account_only=True, lose_reply=True)
+    print("Offline client passed for bot and personal access. One fill per lost-reply test.")
     if args.benchmark:
         print("Local mock only. 777 ms read, 261 ms reply, 260 ms confirmation injected.")
         results = {False: [], True: []}

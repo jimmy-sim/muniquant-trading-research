@@ -86,6 +86,80 @@ class ExecutionTests(unittest.TestCase):
         self.v.messages = messages
         self.v.session(**kwargs).run(decide, plan=plan if early else None)
 
+    def personal_account(self):
+        read = self.v.account
+        def account():
+            data = read()
+            data.pop("bot")
+            return data
+        self.v.account = account
+
+    def test_personal_access_is_explicit_and_fresh_only(self):
+        v = self.v
+        for args in (dict(account_only=True, solo=False), dict(account_only=True, rolling=True),
+                     dict(account_only=1)):
+            with self.assertRaises(ValueError):
+                v.session(**args)
+        with self.assertRaises(ValueError):
+            v.session(account_only=True).run(decide, plan=plan)
+        self.assertEqual(v.reads, 0)
+        with self.assertRaises(Halt):
+            self.replay(tick(0,1), early=False, account_only=True)
+        v.extra["bot"] = None
+        with self.assertRaises(Halt):
+            self.replay(tick(0,1), early=False, account_only=True)
+        self.personal_account()
+        with self.assertRaises(Halt):
+            self.replay(tick(0,1), early=False)
+        self.assertFalse(v.orders)
+
+    def test_same_orders_for_personal_and_bot_on_exclusive_account(self):
+        path = [tick(0), tick(1,1), tick(2,1), tick(3,-1), tick(4,0)]
+        self.replay(*path, early=False)
+        baseline = self.v
+        self.v = Venue()
+        self.personal_account()
+        self.replay(*path, early=False, account_only=True)
+        v = self.v
+        self.assertEqual(v.orders, [("buy",1),("sell",2),("buy",1)])
+        self.assertEqual((v.orders,v.pos,v.reads), (baseline.orders,0,baseline.reads))
+        self.assertEqual(v.events("initial")[0]["scope"],"team")
+        self.assertEqual(baseline.events("initial")[0]["scope"],"bot")
+        self.assertEqual([r["source"] for r in v.events("intent")], ["fresh"]*3)
+        self.assertEqual([r["position"] for r in v.events("confirmed")], [1,-1,0])
+        self.assertFalse(any("own" in fields for _, fields in v.log))
+        self.assertNotIn("PRIVATE", str(v.log))
+
+    def test_personal_checks_before_and_after_action(self):
+        for change in ({"position":1},{"position":False},{"stop":{"price":2}},
+                       {"open_orders":[{}]}, {"take_profit":{"price":5}}):
+            self.v = Venue()
+            self.personal_account()
+            with self.assertRaises(Halt):
+                self.replay(tick(0),lambda: self.v.extra.update(change),tick(1,1),
+                            early=False,account_only=True)
+            self.assertFalse(self.v.orders)
+        self.v = Venue()
+        self.personal_account()
+        submit = self.v.order
+        def interrupted(*args):
+            reply = submit(*args)
+            self.v.pos = 2
+            return reply
+        self.v.order = interrupted
+        with self.assertRaises(Halt):
+            self.replay(tick(0,1),tick(1,0),early=False,account_only=True)
+        self.assertEqual(self.v.orders,[("buy",1)])
+
+    def test_personal_scope_must_be_stable_after_start(self):
+        v = self.v
+        original = v.account
+        self.personal_account()
+        with self.assertRaises(Halt):
+            self.replay(tick(0),lambda: setattr(v,"account",original),tick(1,1),
+                        early=False,account_only=True)
+        self.assertFalse(v.orders)
+
     def test_no_early_or_worker_order(self):
         v = self.v
         v.allow_read.clear()
