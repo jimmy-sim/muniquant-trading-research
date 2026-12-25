@@ -8,6 +8,7 @@ from math import fsum, isfinite
 from random import Random
 
 from . import fills
+from .attribution import loss_stress, spread_test
 from .backtest import Infeasible, Market
 from .history import HOURS
 
@@ -52,9 +53,12 @@ def window(prices, plan, start, *, simulated_pct=None, market=Market()):
     if plan and max(plan) > n - HOURS:
         raise ValueError("Reserve the last day")
     # Score timing at the original size. Score direction at a common one-lot cap.
-    reason = None
+    reason = stress = None
     try:
-        immediate = fills.observed(prices, plan, market).net_pct
+        run = fills.observed(prices, plan, market)
+        immediate = run.net_pct
+        if run.closes:
+            stress = spread_test(immediate * market.initial / 100 + run.costs, run.costs)
     except Infeasible as err:
         # A leg of a feasible net position may breach limits by itself.
         # Keep directional evidence, but never treat that P&L as executable.
@@ -83,8 +87,13 @@ def window(prices, plan, start, *, simulated_pct=None, market=Market()):
         row[2] += gross - spread
         row[3] += delayed
     mid = days // 2
-    return dict(start=start, **_part(dates), first=_part(dates[:mid]), last=_part(dates[mid:]),
-                immediate_pct=immediate, infeasible=reason, simulated_pct=simulated_pct)
+    part = _part(dates)
+    risk = None
+    if stress is not None and _enough(part):
+        risk = loss_stress(run, market.initial, seed=SEED, group_days=GROUP)
+    return dict(start=start, **part, first=_part(dates[:mid]), last=_part(dates[mid:]),
+                immediate_pct=immediate, infeasible=reason, simulated_pct=simulated_pct,
+                spread_test=stress, loss_stress=risk)
 
 
 def _enough(part):
@@ -205,22 +214,40 @@ def report(rows, *, title="Signal deterioration"):
     def fmt(num):
         return "—" if num is None else f"{num:.1f}"
 
+    def margin(window):
+        test = window.get("spread_test")
+        if test is None:
+            return "—"
+        if test["gross"] == test["spread"] == 0:
+            return "flat"
+        pct = test["erosion_pct"]
+        return f"{pct:.1f}%" if pct is not None else "loss"
+
+    def losses(window):
+        r = window.get("loss_stress")
+        return f"{r['losses']/r['draws']:.1%}" if r else "—"
+
     lines = [f"### {title}", "",
              "Read left to right. Each exposed date counts once at one lot. "
              "Moves are signed basis points per active date. Net includes spread. "
              "The one-bar stress shifts entries and exits together. The comparison pools prior dates.",
-             "", "| Rule | Active dates | Gross bp | Latest net / +1 bar | Gross change p10 to p90 | Review |",
-             "|---|---|---|---:|---:|---|"]
+             "At planned size, break-even shows how much gross profit could fall before spread wipes "
+             "it out at decision quotes. Loss means costs already exceed the move. A dash means unavailable.",
+             "", "| Rule | Active dates | Gross bp | Break-even | Loss draws | Latest net / +1 bar | Gross change p10 to p90 | Review |",
+             "|---|---|---|---|---|---:|---:|---|"]
     for name, blocks, test in rows:
         last = blocks[-1]
         span = test["comparison"]["range_bp"]
         limits = " to ".join(map(fmt, span)) if span else "—"
         counts = " / ".join(str(p["active"]) for p in blocks)
         gross = " / ".join(fmt(p["gross_bp"]) for p in blocks)
+        margins = " / ".join(map(margin, blocks))
+        loss_rates = " / ".join(map(losses, blocks))
         status = ", ".join(test["flags"]) or "no warning"
-        lines.append(f"| {name} | {counts} | {gross} | {fmt(last['net_bp'])} / "
+        lines.append(f"| {name} | {counts} | {gross} | {margins} | {loss_rates} | {fmt(last['net_bp'])} / "
                      f"{fmt(last['lag_net_bp'])} | {limits} | {status} |")
-    lines += ["", "Five-date resampling measures sensitivity to the path. "
+    lines += ["", "Loss draws show how often resampling five-day groups of net P&L at planned size "
+              "and decision quotes produces a loss. This measures sensitivity to the path. "
               "A range containing zero leaves the decline uncertain. "
               "Timing dependent means more than half the simulated net gain came from "
               "better fills than at the decision quotes, evaluated at the original size. "

@@ -2,7 +2,7 @@
 *
 !/.gitignore
 !/README.md
-!/CHANGELOG.md
+!/CHALLENGELOG.md
 !/OPERATOR.md
 !/RESEARCH.md
 !/mq/
@@ -24,6 +24,7 @@
 !/mq/opening.py
 !/mq/selection.py
 !/mq/stability.py
+!/mq/attribution.py
 !/tests/
 !/tests/test_scoring.py
 !/tests/test_replay.py
@@ -36,6 +37,7 @@
 !/tests/test_filters.py
 !/tests/test_opening.py
 !/tests/test_stability.py
+!/tests/test_attribution.py
 !/tests/test_opportunity.py
 /private/
 /History/

@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 
-from . import backtest, fills, history, intraday, news_timing, opening, scoring, selection, signals, stability
+from . import (attribution, backtest, fills, history, intraday, news_timing, opening,
+               scoring, selection, signals, stability)
 from .backtest import FIELDS, Infeasible, Market, Timing, hourly_sharpe, marks, run, timing_summary
 from .history import fixture, read_history
 from .signals import (SCHEDULES, Rule, boundary_support, build, categories,
@@ -26,7 +27,7 @@ def code_id():
     sha = hashlib.sha256()
     for name in (__file__, history.__file__, scoring.__file__, signals.__file__, backtest.__file__,
                  intraday.__file__, news_timing.__file__, fills.__file__, selection.__file__,
-                 stability.__file__, opening.__file__):
+                 stability.__file__, opening.__file__, attribution.__file__):
         sha.update(hashlib.sha256(Path(name).read_bytes()).digest())
     return sha.hexdigest()
 

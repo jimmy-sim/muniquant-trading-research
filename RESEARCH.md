@@ -21,6 +21,7 @@ I split the data in time order. Each later block has the same length as the live
 
 | Question | Comparison |
 | --- | --- |
+| How much can the move shrink? | At my planned size and decision quotes, [compare gross profit with spread](mq/attribution.py). If I earn $100 before $70 of spread, a 30% smaller move wipes out my profit. I check this in each block before counting any gain from better fills. |
 | Does the news matter? | [Trade the same weekday](mq/opening.py) long or short regardless of the news. Check days with and without a matching headline separately. |
 | How long does the move last? | Compare [two and three bars](mq/intraday.py) on the same triggers, or [trade the same news a day later](mq/news_timing.py). |
 | Does a filter help? | [Replay the skipped trades](mq/filters.py) and remove the largest loss the filter avoided. |
@@ -42,6 +43,8 @@ I prefer a rule that holds up in its weaker validation block. The [ranking](mq/s
 
 I look at each side separately. [The check](mq/stability.py) reduces positions to one lot and compares the signed move per active day across blocks. A drop of half or a change in sign makes me revisit the simpler rule. With fewer than ten active days or five occupied five-day groups on either side, the evidence is thin.
 
+At planned size I also resample five-day groups of dollar P&L with replacement, including idle days. I count how many of 1,001 draws lose money over the same horizon. This tells me how much I relied on a few good weeks. It cannot predict my chance of losing the next round.
+
 ## Why I count completed trades
 
 The qualifier uses annualized Sharpe from net hourly equity returns, including flat hours. A completed trade must open, stay open for at least one bar and close. If I complete five trades, I earn only 5/8 of the points. The multiplier reaches 1 at eight trades.
@@ -59,4 +62,4 @@ Moving just the lower bound changes which rule wins. I use these scenarios to co
 
 ## Between attempts
 
-I compare the [forecast](mq/journal.py) with actual fills, fees, position sizes and hourly equity. I replay the strongest alternative on the same dates and keep those estimates separate from the platform result. I keep every round in my research record, including the three that may drop out of the standings.
+I compare the [forecast](mq/journal.py) with actual fills, fees, position sizes and hourly equity. I separate changes in trade count, dollars traded per close, gross move, spread and fill prices. When I have the inputs, I replay the strongest alternative on the same dates. I keep those estimates separate from the platform result and record every round, including the three that may drop out of the standings.

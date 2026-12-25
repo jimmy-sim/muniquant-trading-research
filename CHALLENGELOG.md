@@ -50,7 +50,13 @@ I traded against energy cost news and three-day price streaks, doubling up when 
 
 I used Thursday’s after-close demand news to size Friday’s trade. I bought three lots if there was no negative report, shorted one on a strong negative and skipped weak negatives. Six longs made up 69% of my profit, so I’m cautious about sizing up again.
 
-## Research changes through round 8
+## Challenge 9 · Shorting intraday rallies
+
+**Return -0.06% · Sharpe -0.38 · 24 trades**
+
+I shorted rallies of at least 1% over three hours and covered three hours later. My trades earned $191 before $775.75 in spread costs. I now check how much the average move can shrink before costs erase the profit.
+
+## Research changes through round 9
 
 - I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
 - I test news signals against trading the same weekday regardless of the headline.
