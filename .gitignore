@@ -25,6 +25,8 @@
 !/mq/selection.py
 !/mq/stability.py
 !/mq/attribution.py
+!/mq/robustness.py
+!/mq/observations.py
 !/tests/
 !/tests/test_scoring.py
 !/tests/test_replay.py
@@ -38,6 +40,8 @@
 !/tests/test_opening.py
 !/tests/test_stability.py
 !/tests/test_attribution.py
+!/tests/test_robustness.py
+!/tests/test_observations.py
 !/tests/test_opportunity.py
 /private/
 /History/

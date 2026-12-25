@@ -10,7 +10,7 @@ from dataclasses import asdict
 from itertools import product
 from math import sqrt
 
-from . import fills, intraday, news_timing, opening, signals, stability
+from . import fills, intraday, news_timing, opening, robustness, signals, stability
 from .backtest import FIELDS, Infeasible, marks
 from .history import HOURS
 
@@ -62,8 +62,24 @@ def prior_specs(rules, delayed):
 def decisions(spec, days, features, start, h):
     """All strategies express changes in signed lots at executable quote indices."""
     kind = spec["kind"]
-    if kind == "pair":
-        return fills.combine(*(decisions(x, days, features, start, h) for x in spec["legs"]))
+    if kind in ("pair", "cap"):
+        legs = [decisions(x, days, features, start, h) for x in spec["legs"]]
+        if kind == "cap" and any(abs(q) > 1 for leg in legs for q in leg.values()):
+            raise Infeasible("One-lot comparison requires unit legs")
+        net = fills.combine(*legs)
+        return fills.split_size(net)[0] if kind == "cap" else net
+    if kind == "custom":
+        # Freeze each callback's changes once per block, including for its net control.
+        key = (start, h)
+        if key in spec.get("blocks", {}):
+            return spec["blocks"][key]
+        plan = dict(spec["plan"](days[:start+h], start))
+        fills.split_size(plan)
+        if plan and max(plan) > (h-1)*HOURS:
+            raise ValueError("Custom rule must reserve the last day")
+        if "blocks" in spec:
+            spec["blocks"][key] = plan
+        return plan
     if kind == "daily":
         plan = signals.Rule(**spec["rule"]).plan(features, start, start+h)
     elif kind == "opening":
@@ -79,6 +95,13 @@ def decisions(spec, days, features, start, h):
     else:
         raise ValueError("Unknown study type")
     return fills.changes(plan, h)
+
+
+def capped(first, second):
+    if first["label"] == second["label"]:
+        raise ValueError("Expected distinct component names")
+    return dict(label=f"cap({first['label']}, {second['label']})",
+                kind="cap", family="cap", legs=[first, second])
 
 
 def discovery_row(runs):
@@ -161,6 +184,13 @@ def discover(days, features, h, specs):
             candidates.append(pair)
         except Infeasible as err:
             failures[label] = str(err)
+        # Same two rules, with one lot total. No search for another mate.
+        cap = capped(first, item)
+        try:
+            records[cap["label"]] = discovery_row(replay(cap))
+            candidates.append(cap)
+        except Infeasible as err:
+            failures[cap["label"]] = str(err)
         break
     # The new weekday comparison never participates in choosing a pair.
     contrast = opening.discover(days)
@@ -248,8 +278,18 @@ def search_stress(traces, seed, reps=999):
     Average over common timing draws first. This conditions on the shortlist
     and the paths. The symmetry assumption is a stress, not a p-value.
     """
+    if type(reps) is not int or reps < 1:
+        raise ValueError("Positive number of sign flips required")
     vectors = {}
+    layout = None
     for name, blocks in traces.items():
+        if not blocks or any(not runs for runs in blocks):
+            raise ValueError("Missing validation draws")
+        shape = tuple(len(runs[0].returns) for runs in blocks)
+        if (layout is not None and layout != shape or
+                any(len(r.returns) != size for runs, size in zip(blocks, shape) for r in runs)):
+            raise ValueError("Expected aligned validation windows")
+        layout = shape
         weeks = []
         for runs in blocks:
             # Each path omits the opening return. Align weeks on tick zero.
@@ -260,7 +300,7 @@ def search_stress(traces, seed, reps=999):
         if norm:
             vectors[name] = [v/norm for v in weeks]
     if not vectors:
-        return dict(reps=reps, active=0, rows={})
+        return dict(reps=reps, active=0, distinct=0, rows={})
     width = len(next(iter(vectors.values())))
     if any(len(v) != width for v in vectors.values()):
         raise ValueError("Expected aligned validation windows")
@@ -276,9 +316,10 @@ def search_stress(traces, seed, reps=999):
             individual[k] += int(score >= actual[k])
             top = max(top, score)
         peaks.append(top)
-    return dict(reps=reps, active=len(vectors), rows={
-        k: dict(score=score, alone=individual[k]/reps,
-                any_rule=sum(x >= score for x in peaks)/reps)
+    distinct = len({tuple(v) for v in vectors.values()})
+    return dict(reps=reps, active=len(vectors), distinct=distinct, rows={
+        k: dict(score=score, alone=(1+individual[k])/(reps+1),
+                any_rule=(1+sum(x >= score for x in peaks))/(reps+1))
         for k, score in actual.items()})
 
 
@@ -398,16 +439,20 @@ def highest_average(lead, singles, rows):
     return best if best and mean_sr(best) > mean_sr(lead) else None
 
 
+def _supported(early, validation):
+    return early.get("supported", False) and all(
+        r["net_pct"] > 0 and r["ex_best_pct"] > 0 and (r["sr_p10"] or 0) > 0
+        for r in validation)
+
+
 def select(discovery, validation, traces, specs, control, seed):
     """Separate a supported choice from a reference when evidence is weak."""
     rows = validation["rows"]
     by_name = {s["label"]: s for s in specs}
-    order = sorted((k for k, v in rows.items() if by_name[k]["kind"] != "opening"
+    order = sorted((k for k, v in rows.items() if by_name[k]["kind"] not in ("opening", "cap")
                     and any(r["closes"] for r in v)),
                    key=lambda k: key(rows[k]), reverse=True)
-    supported = [k for k in order if discovery["rows"][k]["supported"]
-                 and all(r["net_pct"] > 0 and r["ex_best_pct"] > 0
-                         and (r["sr_p10"] or 0) > 0 for r in rows[k])]
+    supported = [k for k in order if _supported(discovery["rows"][k], rows[k])]
     # Older multi-rule composites remain diagnostics. Otherwise a composite
     # could be promoted as a standalone without the incremental benefit test.
     singles = [k for k in supported if by_name[k]["family"] not in ("pair", "blend")]
@@ -461,6 +506,11 @@ def select(discovery, validation, traces, specs, control, seed):
                     chosen.append(other)
     # Add all eligible diagnostic controls after the original order is locked.
     chosen.extend(s["label"] for s in specs if s["kind"] == "opening")
+    for spec in specs:
+        if spec["kind"] == "cap":
+            for item in [*spec["legs"], spec]:
+                if item["label"] not in chosen:
+                    chosen.append(item["label"])
     return dict(order=order, supported=supported, lead=lead, fallback=fallback, control=control,
                 challenger=challenger,
                 pair=pair_test, shortlist=[by_name[k] for k in chosen])
@@ -474,7 +524,7 @@ def signal_checks(days, features, starts, h, specs, rows, previous=None):
         if name not in rows:
             continue
         cases[name] = spec
-        if spec["kind"] == "pair":
+        if spec["kind"] in ("pair", "cap"):
             components[name] = [leg["label"] for leg in spec["legs"]]
             for leg in spec["legs"]:
                 cases.setdefault(leg["label"], leg)
@@ -564,6 +614,59 @@ def personal_table(record, final=None):
     return lines
 
 
+def _review(traces, decision, seed, stress=None):
+    shortlist = decision["shortlist"]
+    cap = next((s for s in shortlist if s["kind"] == "cap"), None)
+    pair = (cap["label"], *(k["label"] for k in cap["legs"])) if cap else None
+    return robustness.audit(traces, [s["label"] for s in shortlist], stress, pair=pair,
+                            supported=decision["supported"], seed=seed, compare=paired_review)
+
+
+def custom(earlier, record, plans, *, pair=None, profile=None):
+    """Validate added rules alongside the complete original validation set.
+
+    Each named callback receives (days_through_window, start) and returns
+    {decision_index: target_lots}. Include losing variants. A supplied pair
+    names two unit rules to compare against their capped net position.
+    """
+    h, seed = record["horizon"], record["seed"]
+    original = record["specs"]
+    existing = {s["label"] for s in original}
+    if not plans or any(not isinstance(k, str) or not k.strip() or k in existing
+                        or not callable(v) for k, v in plans.items()):
+        raise ValueError("Need unique named candidate functions")
+    added = {k: dict(label=k, kind="custom", plan=v, blocks={}) for k, v in plans.items()}
+    if pair is not None:
+        if len(pair) != 2 or not set(pair) <= added.keys():
+            raise ValueError("Select two custom one-lot rules")
+        cap = capped(*(added[k] for k in pair))
+        if cap["label"] in existing | added.keys():
+            raise ValueError("Duplicate combination name")
+        added[cap["label"]] = cap
+    starts = [len(earlier) - 2*h, len(earlier) - h]
+    early = {}
+    blocks = [(i, marks(earlier[i:i+h])) for i in reversed(range(starts[0]-h, 19, -h))]
+    for k, spec in added.items():
+        try:
+            early[k] = discovery_row([fills.fixed(p, decisions(spec, earlier, {}, i, h), 1)
+                                      for i, p in blocks])
+        except Infeasible as err:
+            early[k] = dict(rejected=str(err))
+    profile = profile or fills.Fresh(**record["profile"])
+    features = signals.build(earlier, **record["settings"])
+    trial, traces = assess(earlier, features, starts, h, [*original, *added.values()],
+                           profile, record["n"], seed)
+    stress = search_stress(traces, seed+1)
+    rows = {k: trial["rows"][k] for k in added if k in traces}
+    supported = [k for k in rows if _supported(early[k], rows[k])]
+    specs = list(added.values())
+    report = _review(traces, dict(shortlist=specs, supported=supported), seed, stress)
+    return dict(review=report, tested=[s["label"] for s in original]+list(added),
+                rows=rows, discovery=early, supported=supported,
+                stability=signal_checks(earlier, features, starts, h, specs, rows),
+                rejected=trial["rejected"], profile=asdict(profile), starts=starts)
+
+
 def screen(earlier, rules, settings, delayed, control, h, profile, n, seed, *, personal=None):
     cut = len(earlier) - 2*h
     training = earlier[:cut]
@@ -574,6 +677,7 @@ def screen(earlier, rules, settings, delayed, control, h, profile, n, seed, *, p
                                 specs, profile, n, seed)
     decision = select(discovery, validation, traces, specs, control, seed)
     stress = search_stress(traces, seed + 1)
+    validation["review"] = _review(traces, decision, seed, stress)
     del traces
     record = dict(discovery=discovery, validation=validation, decision=decision,
                   specs=specs, profile=asdict(profile), settings=settings,
@@ -592,8 +696,9 @@ def reveal(days, record):
     h = record["horizon"]
     features = signals.build(days, **record["settings"])
     specs = record["decision"]["shortlist"]
-    scores, _ = assess(days, features, [len(days)-h], h, specs, fills.Fresh(**record["profile"]),
-                       record["n"], record["seed"])
+    scores, traces = assess(days, features, [len(days)-h], h, specs, fills.Fresh(**record["profile"]),
+                            record["n"], record["seed"])
+    scores["review"] = _review(traces, record["decision"], record["seed"] + len(days)-h)
     if "personal_profile" in record:
         scores["personal_check"] = personal_check(days, features, [len(days)-h], record, scores)
     scores["timing_check"] = timing_check(days, features, [len(days)-h], specs, record, scores)
@@ -656,11 +761,16 @@ def table(record, final=None):
     latest = final if final is not None else record["validation"]
     evidence = latest.get("stability", {})
     warnings = stability.warnings(evidence, d["lead"])
-    if warnings:
+    data_review = record["validation"].get("review", {})
+    flags = list(data_review.get("rows", {}).get(d["lead"], {}).get("flags", []))
+    if final:
+        flags += final.get("review", {}).get("rows", {}).get(d["lead"], {}).get("flags", [])
+    warnings = ", ".join(dict.fromkeys(x for x in [warnings, *flags] if x))
+    if final is not None and d["lead"] in latest["rejected"]:
+        title = "Lead infeasible in the reserved check"
+    elif warnings:
         other = d["fallback"] or "the simpler control"
         title = f"Check {d['lead']} against {other} before use ({warnings})"
-    elif final is not None and d["lead"] in latest["rejected"]:
-        title = "Lead infeasible in the reserved check"
     lines = ["## Fresh account checks across strategy types", "", f"**{title}.** "
              "The daily comparison below is a separate baseline.",
              "", f"{info['new_trials']} additional event variants in discovery. "
@@ -680,7 +790,7 @@ def table(record, final=None):
             lines.append(f"| {k} | Excluded | {data['rejected'][k]} | | | | | | |")
             continue
         flags = set(f for r in rows for f in checks(r))
-        if spec["kind"] == "opening":
+        if spec["kind"] in ("opening", "cap"):
             flags.add("diagnostic only")
         if not train["supported"]:
             flags.add("weak discovery")
@@ -704,6 +814,10 @@ def table(record, final=None):
                      f"{cost} | {dd:.2f} | {', '.join(sorted(flags)) or '—'} | {end} |")
     lines.extend(["", f"Daily baseline · {d['control']}. "
                   f"Different-family alternative · {d['fallback'] or 'none supported'}."])
+    if data_review:
+        lines += ["", *robustness.table(data_review)]
+    if final and "review" in final:
+        lines += robustness.table(final["review"], reserved=True)
     lines.extend(opening.explain(info.get("opening")))
     lines.extend(opening.comparison(info.get("opening"), data, final))
     lines.extend(personal_table(record, final))
@@ -734,14 +848,6 @@ def table(record, final=None):
                   "V denotes validation and F the reserved check. This comparison leaves the order unchanged.", "",
                   "| Rule | Block | Extra episodes | Cap SR | Added SR median / p10 | Extra $ | Ex best $ | Size |",
                   "|---|---|---:|---:|---:|---:|---:|---|", *sizes]
-    stress = record["stress"]
-    null = stress["rows"].get(d["lead"])
-    if null:
-        lines.extend(["", f"Across {stress['reps']} synchronized five-day sign flips on validation, "
-                      f"the lead matched or beat its own standardized net result in {null['alone']:.1%}. "
-                      f"At least one of the {stress['active']} active plans cleared that level in "
-                      f"{null['any_rule']:.1%}. This checks selection risk under a symmetry assumption. "
-                      "It cannot estimate future win probability."])
     timing = (final if final is not None else data)["timing_check"]
     if timing["gaps"]:
         lines += ["", "### Independent timing check", "",

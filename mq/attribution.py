@@ -19,14 +19,10 @@ def spread_test(gross, spread):
                 half_net=gross / 2 - spread if gross > 0 else None)
 
 
-def loss_stress(run, initial, *, seed, group_days=5, draws=1001):
-    """Resample equal groups of marked dollar P&L, including idle dates.
-
-    Use an observed replay at decision quotes. Each draw has the original
-    horizon. No positions are spliced or traded on a synthetic price path.
-    """
-    if any(type(n) is not int or n <= 0 for n in (group_days, draws)):
-        raise ValueError("Expected whole positive group length and draw count")
+def grouped_cash(run, initial, group_days=5):
+    """Dollar changes in consecutive groups of complete dates, including idle days."""
+    if type(group_days) is not int or group_days <= 0 or not isfinite(initial) or initial <= 0:
+        raise ValueError("Expected a positive whole group length and positive capital")
     width = HOURS * group_days
     # observed() omits the opening interval. Restore it to align group boundaries.
     returns = (0., *run.returns)
@@ -41,6 +37,16 @@ def loss_stress(run, initial, *, seed, group_days=5, draws=1001):
         groups.append(equity - start)
     if not isclose(fsum(groups), initial * run.net_pct / 100, abs_tol=1e-5):
         raise ArithmeticError("Grouped changes do not reconcile with the replay")
+    return groups
+
+
+def loss_stress(run, initial, *, seed, group_days=5, draws=1001):
+    """Resample marked P&L at decision quotes without splicing or trading prices."""
+    if type(draws) is not int or draws <= 0:
+        raise ValueError("Expected a positive whole draw count")
+    groups = grouped_cash(run, initial, group_days)
+    if groups is None:
+        return None
     rng = Random(seed)
     samples = sorted(fsum(rng.choices(groups, k=len(groups))) for _ in range(draws))
     return dict(groups=len(groups), draws=draws, losses=sum(x < -1e-6 for x in samples),

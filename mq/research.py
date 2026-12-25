@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import median
 
 from . import (attribution, backtest, fills, history, intraday, news_timing, opening,
-               scoring, selection, signals, stability)
+               robustness, scoring, selection, signals, stability)
 from .backtest import FIELDS, Infeasible, Market, Timing, hourly_sharpe, marks, run, timing_summary
 from .history import fixture, read_history
 from .signals import (SCHEDULES, Rule, boundary_support, build, categories,
@@ -27,7 +27,7 @@ def code_id():
     sha = hashlib.sha256()
     for name in (__file__, history.__file__, scoring.__file__, signals.__file__, backtest.__file__,
                  intraday.__file__, news_timing.__file__, fills.__file__, selection.__file__,
-                 stability.__file__, opening.__file__, attribution.__file__):
+                 stability.__file__, opening.__file__, attribution.__file__, robustness.__file__):
         sha.update(hashlib.sha256(Path(name).read_bytes()).digest())
     return sha.hexdigest()
 
@@ -244,7 +244,7 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS, *, fresh=None, personal=N
     validation["stability"] = selection.signal_checks(
         earlier, features, [cut, cut+horizon], horizon,
         [dict(kind="daily", label=r.label, rule=asdict(r)) for r in shortlist], validation["results"])
-    record = dict(version=10, code=code_id(), history=data.digest, days=len(data.days), delayed=delayed,
+    record = dict(version=11, code=code_id(), history=data.digest, days=len(data.days), delayed=delayed,
                 intraday=reaction, extra_tests=2*len(reaction),
                 pending_news=data.pending, horizon=horizon, draws=draws, seed=SEED,
                 timing=asdict(timing), market=asdict(Market()), fields=FIELDS,
@@ -256,6 +256,16 @@ def screen(data, timing, horizon=HORIZON, draws=DRAWS, *, fresh=None, personal=N
             discovery["timing_check"]["selected"], shortlist[0].label,
             horizon, fresh, draws, SEED, personal=personal)
     return record
+
+
+def review_custom(data, frozen, plans, *, pair=None, profile=None):
+    """Expose only the pre-reserve prefix to additional validation callbacks."""
+    if data.digest != frozen["history"] or code_id() != frozen["code"]:
+        raise ValueError("History or research code changed after screening")
+    if "fresh" not in frozen or len(data.days) != frozen["days"]:
+        raise ValueError("Expected the same full history and a fresh-check screen")
+    return selection.custom(data.days[:-frozen["horizon"]], frozen["fresh"],
+                            plans, pair=pair, profile=profile)
 
 
 def reveal(data, frozen):
@@ -532,6 +542,9 @@ def brief(record, final=None):
               "· alternative", decision["fallback"] or "none",
               "·", fresh["discovery"]["new_trials"], "new event variants tried")
         tested = final["fresh"] if final else fresh["validation"]
+        audit = tested.get("review", {})
+        if audit.get("pair"):
+            print("One-lot comparison ·", ", ".join(audit["pair"]["flags"]) or "clear in these blocks")
         opening_info = fresh["discovery"].get("opening")
         if opening_info:
             print("Weekday opening contrasts ·", opening_info["tested"], "checked ·",
@@ -555,6 +568,8 @@ def brief(record, final=None):
                 if check["flags"]:
                     print("  Personal timing block", i, "·", ", ".join(check["flags"]))
             warning = stability.warnings(tested.get("stability", {}), name)
+            issues = audit.get("rows", {}).get(name, {}).get("flags", [])
+            warning = ", ".join(x for x in [warning, *issues] if x)
             if warning:
                 print("  Review before use ·", warning)
         print("Separate daily comparison")

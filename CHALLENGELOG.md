@@ -61,4 +61,5 @@ I shorted rallies of at least 1% over three hours and covered three hours later.
 - I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
 - I test news signals against trading the same weekday regardless of the headline.
 - I replay orders with measured delays and check how much the timing changes my choice.
+- I compare custom rules with the full set I tested and check how each fares without its best week.
 - I keep a forecast and a post-round review for every attempt.

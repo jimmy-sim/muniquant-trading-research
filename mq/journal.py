@@ -25,9 +25,10 @@ IMPROVEMENTS = """# What I learned
 
 - Forecast, outcome and avoidable losses | ___
 - Matched comparison and strongest alternative | ___
+- Search risk, timing uncertainty and diversification for the actual choice | ___
 - Execution, risk, data quality and scoring | ___
 - Change tested, measured effect and decision | ___
-- What I still need to check | ___
+- Other findings addressed, retained with evidence or blocked by a specific dependency | ___
 """
 
 BEFORE = """# My decision
@@ -36,6 +37,7 @@ No links, keys, raw headlines or client output. Mark missing evidence as unknown
 - History (ID or digest, dates, rows, clock, live start in UTC) | ___
 - My hypothesis and what would disprove it | ___
 - Validation (split, variants, net result, delays, weak signals, one-lot comparison) | ___
+- Search scope, best-week stress, diversification and alternative replay inputs | ___
 - My rule (version, settings, entry, exit, size) | ___
 - Forecast (direction, completed trades, main risk) | ___
 - Best alternative and why I passed | ___

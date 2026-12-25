@@ -12,9 +12,9 @@
 | --- | --- |
 | 0–5 | Open History locally. Check the guide, client, bar times, costs and position limits. |
 | 5–15 | Write down my hypothesis and what would disprove it. Run the [screen](RESEARCH.md#when-an-attempt-starts). |
-| 15–35 | Check how much the move can shrink before costs erase it. Test late fills, one lot, missing news and removing the best trade. |
-| 35–45 | Record my preferred rule and fallback. Reveal the final block once. Check drawdown and completed trades. |
-| 45–55 | Choose size, exit and stop conditions. Test the exact callback offline. Save the rule, forecast and rejected alternative. |
+| 15–35 | Check the break-even move, late fills, missing news and one lot. Remove the best trade and best week separately. Include every custom variant in the [comparison](RESEARCH.md#how-much-did-the-search-help). |
+| 35–45 | Compare a one-lot combination with each leg. Write down my choice, fallback and what would change my mind. Reveal the final block once. Check drawdown and completed trades. |
+| 45–55 | Choose size, exit and stop conditions. Test the exact callback offline. Save the rule, forecast and inputs needed to replay the alternative. |
 | 55–60 | Launch locally. Verify account, feed and active bots before the first order. |
 
 ## Live
@@ -27,6 +27,7 @@
 ## After the close
 
 - [ ] Confirm I’m flat with no open orders. Reconcile the last tick, fills and equity with the platform. Leave unavailable figures pending.
-- [ ] [Review the round](RESEARCH.md#between-attempts) and test changes. Add my strategy, return, Sharpe, completed trades and one lesson to the [challenge log](CHALLENGELOG.md). Keep keys, official files, prices, headlines and logs private.
+- [ ] [Review the round](RESEARCH.md#between-attempts) and test improvements, including after wins. For each finding, record what I changed, why I kept the current approach or which evidence I still need.
+- [ ] Add my strategy, return, Sharpe, completed trades and one lesson to the [challenge log](CHALLENGELOG.md). Keep keys, official files, prices, headlines and logs private.
 
 Timing, scoring and fair play follow the qualifier guide (pp. 1–4). Account and client behavior follow the round’s bot guide (§§5–6).

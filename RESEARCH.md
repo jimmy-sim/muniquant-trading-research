@@ -45,6 +45,14 @@ I look at each side separately. [The check](mq/stability.py) reduces positions t
 
 At planned size I also resample five-day groups of dollar P&L with replacement, including idle days. I count how many of 1,001 draws lose money over the same horizon. This tells me how much I relied on a few good weeks. It cannot predict my chance of losing the next round.
 
+### How much did the search help?
+
+I include every custom variant I tried in [`review_custom`](mq/research.py), including the losers. I flip the signs of five-day returns 999 times, using the same signs for every rule. I count how often my rule matches or beats its original standardized result and how often any tested rule does. A large gap warns me that trying many rules may explain a strong result. This assumes sign symmetry and only covers the plans I supplied.
+
+I also [remove the best five-day stretch](mq/robustness.py) from each delay simulation, using fixed groups of five trading days. I check the 10th percentile of the remaining profit in each block. A warning makes me revisit my choice before I open the last block. It never changes the ranking by itself.
+
+For two different signals, I test a combined position of at most one lot. Opposing signals cancel. I replay the resulting orders and costs, then compare against each leg on the same dates and delays. I look for a positive Sharpe gap even at the 10th percentile of paired resamples, with no drop in estimated points in any scenario.
+
 ## Why I count completed trades
 
 The qualifier uses annualized Sharpe from net hourly equity returns, including flat hours. A completed trade must open, stay open for at least one bar and close. If I complete five trades, I earn only 5/8 of the points. The multiplier reaches 1 at eight trades.

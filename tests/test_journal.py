@@ -128,3 +128,13 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(review_queue(self.root), ("PENDING", ["c11"]))
         (other / "improved.md").write_text("review completed")
         self.assertEqual(review_queue(self.root), ("SYNC", ["c11", "c12"]))
+
+    def test_missing_assessment_stays_on_the_review_queue(self):
+        slot = journal("new", "c10", self.root).parent
+        (slot / "result.md").write_text("complete")
+        for prefix in ("- Search risk", "- Other findings"):
+            lines = [line for line in IMPROVEMENTS.splitlines() if not line.startswith(prefix)]
+            (slot / "improvements.md").write_text("\n".join(lines).replace("___", "checked"))
+            with self.assertRaises(ValueError):
+                journal("improve", "c10", self.root)
+            self.assertEqual(review_queue(self.root), ("PENDING", ["c10"]))
