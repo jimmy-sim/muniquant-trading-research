@@ -27,6 +27,8 @@
 !/mq/attribution.py
 !/mq/robustness.py
 !/mq/incremental.py
+!/mq/explicit.py
+!/mq/shortlist.py
 !/mq/observations.py
 !/tests/
 !/tests/test_scoring.py
@@ -43,6 +45,8 @@
 !/tests/test_attribution.py
 !/tests/test_robustness.py
 !/tests/test_incremental.py
+!/tests/test_explicit.py
+!/tests/test_shortlist.py
 !/tests/test_observations.py
 !/tests/test_opportunity.py
 /private/

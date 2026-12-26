@@ -35,6 +35,12 @@ For orders that require a fresh account read, I sample fill delay and confirmati
 
 The [simulator](mq/backtest.py) starts with $1 million, uses 25 tonnes per lot and charges 2.5 basis points per side. I check those assumptions against the supplied bot guide (§§2–4) each round. I reserve the last day for delayed exits.
 
+### Does my choice depend on the session?
+
+I [replay the shortlist](mq/shortlist.py) with each comparable session’s delays separately. For each pair I take the median Sharpe difference across matched draws. If its sign changes between sessions, I treat the ranking as uncertain. When the evidence is close, I favor the simpler rule that still has enough trades.
+
+I also check [one opening signal](mq/explicit.py) that trades only on an eligible headline. I compare hit and non-hit dates within each weekday, require positive net moves in both halves of early history and test the strongest result against weekly sign flips across the search. It stays a comparison unless it survives both validation blocks under every timing sample.
+
 ### Comparing the lead with a higher average
 
 I prefer a rule that holds up in its weaker validation block. The [ranking](mq/selection.py) averages estimated points across three hypothetical fields in each block, then compares the lower of those two averages. I also check the strongest qualifying standalone rule by average Sharpe. If small changes in timing reverse the order, I treat the gap as unresolved.
