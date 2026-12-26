@@ -26,6 +26,7 @@
 !/mq/stability.py
 !/mq/attribution.py
 !/mq/robustness.py
+!/mq/incremental.py
 !/mq/observations.py
 !/tests/
 !/tests/test_scoring.py
@@ -41,6 +42,7 @@
 !/tests/test_stability.py
 !/tests/test_attribution.py
 !/tests/test_robustness.py
+!/tests/test_incremental.py
 !/tests/test_observations.py
 !/tests/test_opportunity.py
 /private/

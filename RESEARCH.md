@@ -53,6 +53,12 @@ I also [remove the best five-day stretch](mq/robustness.py) from each delay simu
 
 For two different signals, I test a combined position of at most one lot. Opposing signals cancel. I replay the resulting orders and costs, then compare against each leg on the same dates and delays. I look for a positive Sharpe gap even at the 10th percentile of paired resamples, with no drop in estimated points in any scenario.
 
+### Did the extra trades help?
+
+Before the last block I list the [simpler versions](mq/incremental.py) I would actually trade. I replay each separately because removing an order can change the next fill. I subtract each simpler rule’s weekly profit from the full rule’s, then remove the best week for that difference.
+
+I revisit a simpler rule if it clears eight trades, beats the full rule on Sharpe in every sampled delay and at all four fixed delays, and matches or beats the median paired points in every field scenario with at least one win. I check whether the lead changes when I resample weeks. Timing draws reuse the same market path.
+
 ## Why I count completed trades
 
 The qualifier uses annualized Sharpe from net hourly equity returns, including flat hours. A completed trade must open, stay open for at least one bar and close. If I complete five trades, I earn only 5/8 of the points. The multiplier reaches 1 at eight trades.

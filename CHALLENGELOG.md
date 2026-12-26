@@ -56,7 +56,13 @@ I used Thursday’s after-close demand news to size Friday’s trade. I bought t
 
 I shorted rallies of at least 1% over three hours and covered three hours later. My trades earned $191 before $775.75 in spread costs. I now check how much the average move can shrink before costs erase the profit.
 
-## Research changes through round 9
+## Challenge 10 · Production, macro and calendar
+
+**Return +0.18% · Sharpe 0.45 · 60 trades**
+
+I shorted strong positive production news, bought negative macro news and shorted near month-end or month-start when neither fired. Production earned $4,139.75. The other signals gave back $2,378, so I now check whether each addition improves Sharpe across delays.
+
+## Research changes through round 10
 
 - I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
 - I test news signals against trading the same weekday regardless of the headline.
