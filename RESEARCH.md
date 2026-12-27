@@ -41,6 +41,10 @@ I [replay the shortlist](mq/shortlist.py) with each comparable session’s delay
 
 I also check [one opening signal](mq/explicit.py) that trades only on an eligible headline. I compare hit and non-hit dates within each weekday, require positive net moves in both halves of early history and test the strongest result against weekly sign flips across the search. It stays a comparison unless it survives both validation blocks under every timing sample.
 
+When a weekday signal qualifies, I also freeze the strongest stable signal from a different news category. I use the early dates only. For a score of `s` and `m` eligible contrasts, I require `2m exp(−s²/2) ≤ 0.05`. This bounds the chance of a score that large anywhere in that search under independent weekly sign flips. It assumes sign symmetry and covers only this family of tests.
+
+I replay that alternative at one lot. I skip incomplete batches and duplicate hits. In both validation blocks under every timing sample, each side must earn its costs and the combined rule must pass the usual checks and beat always buying and always shorting the same weekday on Sharpe. I keep the original ranking and review the comparison separately.
+
 ### Comparing the lead with a higher average
 
 I prefer a rule that holds up in its weaker validation block. The [ranking](mq/selection.py) averages estimated points across three hypothetical fields in each block, then compares the lower of those two averages. I also check the strongest qualifying standalone rule by average Sharpe. If small changes in timing reverse the order, I treat the gap as unresolved.

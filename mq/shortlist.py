@@ -4,10 +4,10 @@ import hashlib
 import json
 import re
 from dataclasses import asdict
-from math import isfinite
+from math import exp, isfinite
 from pathlib import Path
 
-from . import explicit, fills, history, research, robustness, selection, signals
+from . import explicit, fills, history, opening, research, robustness, selection, signals
 from .backtest import Infeasible, marks, timing_summary
 
 
@@ -66,7 +66,40 @@ def replay(prices, plans, profiles, lead, *, draws, seed):
     return report
 
 
-def _block(days, frozen, profiles, rule):
+def _alternate(info):
+    """Compare one other category using only the frozen discovery results."""
+    first = info["selected"]
+    if not first:
+        return None
+    other = (r for r in info["rows"] if r["stable"] and r["category"] != first["category"])
+    best = max(other, key=lambda r: r["score"], default=None)
+    if best is None:
+        return None
+    # Each vector in opening._contrast has squared norm one. Under independent
+    # weekly sign flips, bound both tails and take a union over all eligible rows.
+    bound = 2 * info["eligible"] * exp(-best["score"] ** 2 / 2)
+    if info["eligible"] <= 0 or not isfinite(bound) or bound > .05:
+        return None
+    return dict(selected={key: best[key] for key in first}, bound=bound)
+
+
+def _weekday_checks(rows):
+    """Require both legs to earn their costs and beat weekday exposure in combination."""
+    both = rows["weekday/both"]
+    if not both["clear"] or not both["cases"]:
+        return False
+    for name, result in both["cases"].items():
+        cases = {m: rows["weekday/" + m]["cases"][name] for m in opening.MODES}
+        sr = result["sr"]
+        controls = (cases[m].get("sr") for m in ("long", "short"))
+        if sr is None or not all(c is not None and sr > c for c in controls):
+            return False
+        if not all((cases[m].get("net_pct") or 0) > 0 for m in ("hit", "absent")):
+            return False
+    return True
+
+
+def _block(days, frozen, profiles, rule, alternate=None):
     fresh = frozen["fresh"]
     decision = fresh["decision"]
     h = fresh["horizon"]
@@ -82,6 +115,10 @@ def _block(days, frozen, profiles, rule):
             plans[spec["label"]] = selection.decisions(spec, days, features, start, h)
     if rule:
         plans["explicit"] = explicit.plan(days[start:], **rule)
+    if alternate:
+        for spec in opening.controls(alternate):
+            label = "weekday/" + spec["rule"]["mode"]
+            plans[label] = selection.decisions(spec, days, features, start, h)
     return replay(marks(days[start:]), plans, profiles, decision["lead"],
                   draws=fresh["n"], seed=fresh["seed"] + start)
 
@@ -99,18 +136,20 @@ def screen(data, frozen, sessions):
     h = frozen["horizon"]
     earlier = data.days[:-h]
     discovery = explicit.discover(earlier[:-2*h])
+    alternate = _alternate(frozen["fresh"]["discovery"]["opening"])
     profiles = dict(pool=fills.Fresh(**frozen["fresh"]["profile"]), **sessions)
-    tests = [_block(days, frozen, profiles, discovery["selected"])
+    tests = [_block(days, frozen, profiles, discovery["selected"], alternate)
              for days in (earlier[:-h], earlier)]
     return dict(profiles={k: asdict(v) for k, v in profiles.items()},
                 discovery=discovery, validation=tests, lead=frozen["fresh"]["decision"]["lead"],
+                alternate=alternate, weekday_supported=bool(alternate) and all(map(_weekday_checks, tests)),
                 supported=all("explicit" in t and t["explicit"]["clear"] for t in tests))
 
 
 def reveal(data, frozen, review):
     _check(data, frozen)
     profiles = {k: fills.Fresh(**v) for k, v in review["profiles"].items()}
-    return _block(data.days, frozen, profiles, review["discovery"]["selected"])
+    return _block(data.days, frozen, profiles, review["discovery"]["selected"], review["alternate"])
 
 
 def report(review, final=None):
@@ -129,10 +168,21 @@ def report(review, final=None):
              f"Explicit rule passed both blocks under every timing sample · {review['supported']}",
              "Median Sharpe in " + " / ".join(names) + ". A flip means a change in the sign "
              "of the paired Sharpe gap against the lead. No automatic change to the shortlist."]
+    alternate = review.get("alternate")
+    if alternate:
+        rule = alternate["selected"]
+        action = "long" if rule["direction"] > 0 else "short"
+        sign = "positive" if rule["sign"] > 0 else "negative"
+        lines.append(f"Other category · {history.WEEK[rule['weekday']]} · {action} on {sign} "
+                     f"{rule['window']} {rule['category']}, opposite on valid absence · "
+                     f"weekly sign bound {alternate['bound']:.3g}")
+        lines.append(f"Passed timing, both legs and weekday controls in both blocks · {review['weekday_supported']}")
     for period, rows in enumerate([*review["validation"], *([final] if final is not None else [])], 1):
         lines.append(f"\n{'Reserve' if period == 3 else 'Validation ' + str(period)}")
         if not rows:
             lines.append("No supported lead or explicit candidate")
+        if alternate:
+            lines.append(f"Other category passed all checks in this block · {_weekday_checks(rows)}")
         for name, row in rows.items():
             cases = row["cases"]
             sr = [f"{cases[k]['sr']:.2f}" if cases[k]["sr"] is not None else "—" for k in names]

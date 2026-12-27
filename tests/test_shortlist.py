@@ -10,6 +10,43 @@ from mq.backtest import Timing
 
 FAST = fills.Fresh(((0, 300),), ((0, 300),))
 SLOW = fills.Fresh(((1, 810),), ((1, 810),))
+FIRST = dict(weekday=0, window="pre_open", category="A", sign=1, direction=-1)
+SECOND = dict(FIRST, weekday=2, category="B", sign=-1, direction=1)
+
+
+def contrast():
+    return dict(selected=FIRST, eligible=100, rows=[
+        dict(FIRST, score=7., stable=True),
+        dict(FIRST, weekday=3, score=6., stable=True),
+        dict(SECOND, category="C", score=5., stable=False),
+        dict(SECOND, score=4.5, stable=True),
+        dict(SECOND, category="D", score=4.4, stable=True)])
+
+
+class OtherCategory(unittest.TestCase):
+    def test_one_other_stable_category_with_full_search_penalty(self):
+        info = contrast()
+        choice = shortlist._alternate(info)
+        self.assertEqual(choice["selected"], SECOND)
+        self.assertAlmostEqual(choice["bound"], .00801306, places=7)
+        for change in (dict(selected=None), dict(rows=info["rows"][:3]),
+                       dict(eligible=1000), dict(rows=[dict(SECOND, stable=True, score=3.)])):
+            with self.subTest(change=change):
+                self.assertIsNone(shortlist._alternate(dict(info, **change)))
+
+    def test_requires_both_legs_and_weekday_advantage_in_every_sample(self):
+        rows = {"weekday/" + mode: dict(clear=True, cases={
+            label: dict(sr=2. if mode == "both" else 1., net_pct=.2)
+            for label in ("pool", "slow")}) for mode in ("both", "hit", "absent", "long", "short")}
+        self.assertTrue(shortlist._weekday_checks(rows))
+        for mode, field, bad in (("long", "sr", 2.), ("short", "sr", None),
+                                 ("hit", "net_pct", 0.), ("absent", "net_pct", -.1)):
+            with self.subTest(mode=mode):
+                case = rows["weekday/" + mode]["cases"]["slow"]
+                with patch.dict(case, {field: bad}):
+                    self.assertFalse(shortlist._weekday_checks(rows))
+        rows["weekday/both"]["clear"] = False
+        self.assertFalse(shortlist._weekday_checks(rows))
 
 
 class TimingSamples(unittest.TestCase):
@@ -67,6 +104,31 @@ class FrozenReview(unittest.TestCase):
         self.assertEqual(r, second)
         with self.assertRaises(ValueError):
             shortlist.screen(changed, self.frozen, {"later": SLOW})
+
+    def test_alternate_keeps_original_candidates_and_uses_only_valid_batches(self):
+        fresh = self.frozen["fresh"]
+        discovery = dict(fresh["discovery"], opening=contrast())
+        frozen = dict(self.frozen, fresh=dict(fresh, discovery=discovery))
+        prior = shortlist.screen(self.data, self.frozen, {"later": SLOW})
+        review = shortlist.screen(self.data, frozen, {"later": SLOW})
+        self.assertEqual(prior["lead"], review["lead"])
+        for old, new in zip(prior["validation"], review["validation"], strict=True):
+            self.assertEqual(old, {k: v for k, v in new.items() if not k.startswith("weekday/")})
+        # In the reserve, only two valid dates. A partial batch or duplicate hit must
+        # leave every control flat, even the unconditional weekday positions.
+        pre = history.Event(0, "B", -.5, "pre_open")
+        post = history.Event(0, "C", .3, "after_close")
+        batches = iter([(pre, post), (replace(pre, category="C"), post), (pre, pre, post)])
+        days = tuple(replace(day, events=next(batches, (post,)) if day.date.weekday() == 2
+                             and 0 < i < 49 else ()) for i, day in enumerate(self.data.days[-50:]))
+        changed = replace(self.data, days=self.data.days[:-50] + days, digest="other")
+        other = dict(frozen, history="other")
+        self.assertEqual(shortlist.screen(changed, other, {"later": SLOW}), review)
+        with patch.object(shortlist, "_alternate", side_effect=AssertionError):
+            final = shortlist.reveal(changed, other, review)
+        for mode, count in (("both", 2), ("hit", 1), ("absent", 1), ("long", 2), ("short", 2)):
+            self.assertEqual(final["weekday/" + mode]["cases"]["pool"]["closes"], count)
+        self.assertIn("Wed · long on negative pre_open B", shortlist.report(review, final))
 
     def test_comparison_keeps_both_frozen_event_exits(self):
         specs = [dict(label=f"event/OTHER/1/{h}h", kind="event", category="OTHER",

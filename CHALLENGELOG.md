@@ -62,10 +62,17 @@ I shorted rallies of at least 1% over three hours and covered three hours later.
 
 I shorted strong positive production news, bought negative macro news and shorted near month-end or month-start when neither fired. Production earned $4,139.75. The other signals gave back $2,378, so I now check whether each addition improves Sharpe across delays.
 
-## Research changes through round 10
+## Challenge 11 · Tuesday supply news
+
+**Return +1.22% · Sharpe 3.21 · 34 trades**
+
+I bought one lot on positive Tuesday pre-open supply disruption news and shorted two when a valid batch had none. In a replay at the same fills, the second short lot added $3,729.50. With only nine shorts, I’d want more evidence before using that size again.
+
+## Research changes through round 11
 
 - I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
 - I test news signals against trading the same weekday regardless of the headline.
+- I compare the strongest weekday signal with one from a different news category.
 - I replay orders with measured delays and check how much the timing changes my choice.
 - I compare custom rules with the full set I tested and check how each fares without its best week.
 - I keep a forecast and a post-round review for every attempt.
