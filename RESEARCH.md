@@ -59,7 +59,7 @@ At planned size I also resample five-day groups of dollar P&L with replacement, 
 
 I include every custom variant I tried in [`review_custom`](mq/research.py), including the losers. I flip the signs of five-day returns 999 times, using the same signs for every rule. I count how often my rule matches or beats its original standardized result and how often any tested rule does. A large gap warns me that trying many rules may explain a strong result. This assumes sign symmetry and only covers the plans I supplied.
 
-I also [remove the best five-day stretch](mq/robustness.py) from each delay simulation, using fixed groups of five trading days. I check the 10th percentile of the remaining profit in each block. A warning makes me revisit my choice before I open the last block. It never changes the ranking by itself.
+I check whether profits depend on five strong days. My [original test](mq/robustness.py) splits the block into weeks. A run from day 4 to day 8 can look like two separate wins, so I now check [every five-day stretch](mq/concentration.py). I look at the 10th percentile of the remaining profit across timing draws. Separately, I count completed trades outside the busiest stretch.
 
 For two different signals, I test a combined position of at most one lot. Opposing signals cancel. I replay the resulting orders and costs, then compare against each leg on the same dates and delays. I look for a positive Sharpe gap even at the 10th percentile of paired resamples, with no drop in estimated points in any scenario.
 
@@ -68,6 +68,10 @@ For two different signals, I test a combined position of at most one lot. Opposi
 Before the last block I list the [simpler versions](mq/incremental.py) I would actually trade. I replay each separately because removing an order can change the next fill. I subtract each simpler rule’s weekly profit from the full rule’s, then remove the best week for that difference.
 
 I revisit a simpler rule if it clears eight trades, beats the full rule on Sharpe in every sampled delay and at all four fixed delays, and matches or beats the median paired points in every field scenario with at least one win. I check whether the lead changes when I resample weeks. Timing draws reuse the same market path.
+
+For each of the 166 possible five-day stretches in a 170-day block, I omit the same dates from both hourly return series. I take the median Sharpe difference across matched delays. If one omission erases the lead in either validation block, I favor the simpler rule when both meet the activity requirement. The orders stay fixed. This measures dependence on a few dates.
+
+I tested this on earlier rounds with 101 matched timing draws. In round 10’s second validation block, the median Sharpe advantage from adding the calendar signal was 0.37. Omitting one stretch turned that into a 0.45 deficit. In round 11, doubling the short side kept an advantage of at least 0.15 in both validation blocks across all omissions.
 
 ## Why I count completed trades
 
@@ -83,6 +87,8 @@ python3 -m mq.scoring 2.5 5 --compare 1 8 --field -2 3 --field -1 3
 | −1 to 3 | 54.77 | 50.50 |
 
 Moving just the lower bound changes which rule wins. I use these scenarios to compare choices while the field is unknown. The [scorer](mq/scoring.py) implements page 3 of the qualifier guide. The best 11 of 14 scores count.
+
+Once I have eleven scores, a new 70 helps by 10 points if my 11th score is 60. I [calculate that improvement](mq/cutoff.py) for each timing draw before averaging over the two validation blocks. I keep field assumptions separate and try hypothetical cutoffs of 40, 60 and 80. I reassess after each attempt because the cutoff can move. Equal points can still affect the return tiebreak.
 
 ## What if a reversal expires?
 

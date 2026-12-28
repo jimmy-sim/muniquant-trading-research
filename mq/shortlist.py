@@ -7,11 +7,12 @@ from dataclasses import asdict
 from math import exp, isfinite
 from pathlib import Path
 
-from . import explicit, fills, history, opening, research, robustness, selection, signals
+from . import concentration, cutoff, explicit, fills, history, opening
+from . import research, robustness, selection, signals
 from .backtest import Infeasible, marks, timing_summary
 
 
-def _review(runs):
+def _review(runs, orders):
     row = timing_summary(runs)
     block, _ = robustness._block(runs)
     flags = list(block["flags"])
@@ -21,8 +22,18 @@ def _review(runs):
         flags.append("weak delayed Sharpe")
     if row["ex_best_pct"] <= 0:
         flags.append("nonpositive without best trade")
+    stress = concentration.review(runs, orders)
+    watch = []
+    if stress["rolling_p10"] is None:
+        watch.append("too short for five-day stress")
+    else:
+        if stress["rolling_p10"] <= 1e-6:
+            watch.append("nonpositive outside best five days")
+        if row["closes"] >= 8 and stress["outside_busiest"] < 8:
+            watch.append("under eight outside busiest five days")
     return dict(sr=row["sr"], low=row["sr_p10"], net_pct=row["net_pct"],
                 costs=row["costs"], closes=row["closes"], flags=flags,
+                gains=cutoff.gains(runs), watch=watch, **stress,
                 points=row["points"], ex_week=block.get("ex_week_p10"))
 
 
@@ -41,9 +52,9 @@ def replay(prices, plans, profiles, lead, *, draws, seed):
         runs = {}
         for name, plan in plans.items():
             try:
-                results = [fills.observed(prices, fills.schedule(plan, profile, u)[0])
-                           for u in samples]
-                rows[name][label] = _review(results)
+                orders = [fills.schedule(plan, profile, u)[0] for u in samples]
+                results = [fills.observed(prices, o) for o in orders]
+                rows[name][label] = _review(results, orders)
                 runs[name] = results
             except Infeasible as exc:
                 rows[name][label] = dict(sr=None, flags=[str(exc)])
@@ -177,12 +188,15 @@ def report(review, final=None):
                      f"{rule['window']} {rule['category']}, opposite on valid absence · "
                      f"weekly sign bound {alternate['bound']:.3g}")
         lines.append(f"Passed timing, both legs and weekday controls in both blocks · {review['weekday_supported']}")
+    lines.extend(cutoff.table(review["validation"]))
+    lines.append("Five-day stress · pooled p10 cash outside the best stretch and minimum "
+                 "closes outside the busiest. Warnings from any timing sample are advisory.")
     for period, rows in enumerate([*review["validation"], *([final] if final is not None else [])], 1):
         lines.append(f"\n{'Reserve' if period == 3 else 'Validation ' + str(period)}")
         if not rows:
             lines.append("No supported lead or explicit candidate")
         if alternate:
-            lines.append(f"Other category passed all checks in this block · {_weekday_checks(rows)}")
+            lines.append(f"Other category passed the weekday checks in this block · {_weekday_checks(rows)}")
         for name, row in rows.items():
             cases = row["cases"]
             sr = [f"{cases[k]['sr']:.2f}" if cases[k]["sr"] is not None else "—" for k in names]
@@ -190,7 +204,10 @@ def report(review, final=None):
             if row["flip"]:
                 flags.append("ranking flips")
             closes = cases["pool"].get("closes", "—")
-            lines.append(f"{name} · {' / '.join(sr)} · {closes} closes · {', '.join(flags) or 'clear'}")
+            cash = cases["pool"].get("rolling_p10")
+            stress = f"${cash:+,.0f} / {cases['pool']['outside_busiest']}" if cash is not None else "—"
+            flags.extend(sorted({s for c in cases.values() for s in c.get("watch", [])}))
+            lines.append(f"{name} · {' / '.join(sr)} · {closes} closes · {stress} · {', '.join(flags) or 'clear'}")
     return "\n".join(lines) + "\n"
 
 
@@ -209,7 +226,8 @@ def _read(folder, key):
 def record(folder, data, sessions=None):
     """Attach to an existing study. Once the standard reserve is open, no new screen."""
     frozen, key = _read(folder, "screen")
-    version = [_hash(Path(p)) for p in (__file__, explicit.__file__)]
+    version = [_hash(Path(p)) for p in (__file__, explicit.__file__,
+                                       concentration.__file__, cutoff.__file__)]
     if sessions is not None:
         if any((folder / f).exists() for f in ("final.md", "final.json", "shortlist.json")):
             raise FileExistsError("Freeze alternatives once, before the reserve")

@@ -3,7 +3,7 @@
 from math import fsum, isfinite
 from statistics import median
 
-from . import fills
+from . import concentration, fills
 from .attribution import grouped_cash
 from .backtest import Market
 from .history import HOURS
@@ -60,6 +60,9 @@ def compare(prices, plans, profile, *, lead, draws=31, seed=1731):
                  for a, b in zip(left, right, strict=True)]
         rest = [_less_best_week(a, b) for a, b in zip(left, right, strict=True)]
         floor = None if None in rest else sorted(rest)[(draws - 1) // 10]
+        rolling = [concentration.cash_left(a, b) for a, b in zip(left, right, strict=True)]
+        rolling_floor = None if None in rolling else sorted(rolling)[(draws - 1) // 10]
+        sensitivity = concentration.paired_sharpe(left, right)
         flags = list(evidence["flags"])
         sampled_loss = len(defined) == draws and max(defined) < 0
         fixed_loss = None not in fixed_gaps and max(fixed_gaps) < 0
@@ -71,6 +74,13 @@ def compare(prices, plans, profile, *, lead, draws=31, seed=1731):
             flags.append("insufficient complete weeks")
         elif median(extra) > 1e-6 and floor <= 1e-6:
             flags.append("extra profit vulnerable to one week or timing")
+        elif floor > 1e-6 and rolling_floor is not None and rolling_floor <= 1e-6:
+            flags.append("extra profit depends on five days spanning two groups")
+        gap = evidence["median_sr"] or 0
+        if sensitivity["low"] is None:
+            flags.append("undefined Sharpe after five-day omission")
+        elif (gap > 0 >= sensitivity["low"] or gap < 0 <= sensitivity["high"]):
+            flags.append("five days can erase the Sharpe lead")
         # Flag strong conflicts for review. Keep the declared order intact.
         points = evidence["points"]
         review = (sampled_loss and fixed_loss and right[0].closes >= 8
@@ -81,5 +91,6 @@ def compare(prices, plans, profile, *, lead, draws=31, seed=1731):
             ties=sum(d == 0 for d in defined), delta_sr=evidence["median_sr"],
             fixed_delta_sr=fixed_gaps, delta_points=points, review_simpler=review,
             resampled=evidence["path"], delta_cash=median(extra),
-            ex_week_p10=floor, flags=flags)
+            ex_week_p10=floor, ex_rolling_p10=rolling_floor,
+            rolling_sr=sensitivity, flags=flags)
     return result

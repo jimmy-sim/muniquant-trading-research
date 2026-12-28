@@ -13,7 +13,7 @@
 | 0–5 | Open History locally. Check the guide, client, bar times, costs and position limits. |
 | 5–15 | Write down my hypothesis and what would disprove it. Run the [screen](RESEARCH.md#when-an-attempt-starts). |
 | 15–35 | Check the break-even move, late fills, missing news and one lot. Remove the best trade and best week separately. Include every custom variant in the [comparison](RESEARCH.md#how-much-did-the-search-help). |
-| 35–45 | Compare the full rule with each simpler version under [separate timing samples](RESEARCH.md#does-my-choice-depend-on-the-session). Write down my choice, fallback and what would change my mind. Reveal the final block once. Check drawdown and completed trades. |
+| 35–45 | Compare each extra signal or change in size under [separate timing samples](RESEARCH.md#does-my-choice-depend-on-the-session). [Check the Sharpe lead](RESEARCH.md#did-the-extra-trades-help) outside every five-day stretch and the points I could add. Record my choice, fallback and what would change my mind. Reveal the final block once. Check drawdown and completed trades. |
 | 45–55 | Choose size, exit and stop conditions. Test the exact callback offline. Save the rule, forecast and inputs needed to replay the alternative. |
 | 55–60 | Launch locally. Verify account, feed and active bots before the first order. |
 
