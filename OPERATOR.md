@@ -22,7 +22,9 @@
 - [ ] **Personal key** — Keep every named bot paused. Use fresh account checks and verify the authenticated feed.
 - [ ] **Bot key** — Only my chosen bot should be green and Active. Advance checks require exclusive control.
 - [ ] Watch the first fill, positions, rejects, completed trades and time left. If the browser drops, reload it and leave the client running.
+- [ ] **Expired signal** — With exclusive control, test the exit option before launch. If it triggers, verify the exit and wait for current ticks. An expired signal alone does not mean my position closed.
 - [ ] **Emergency stop** — Stop the local process with Control-C. For a bot key, deactivate the bot too. Open positions remain. Check pending fills, orders and lots before closing anything manually.
+- [ ] If the stopped bot left a position and there are no pending orders, use **Close position** once. Verify **0 lots** and **No open orders** before moving on.
 
 ## After the close
 

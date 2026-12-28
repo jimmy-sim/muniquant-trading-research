@@ -78,6 +78,161 @@ class Venue:
                          now=lambda: self.now, version="fixture", **(dict(solo=True) | kwargs))
 
 
+class ExpiryTests(unittest.TestCase):
+    def setUp(self):
+        self.v = Venue()
+
+    def slow(self, read=4, seconds=2.341, recheck=None):
+        v, account = self.v, self.v.account
+
+        def delayed():
+            if v.reads + 1 == read:
+                v.now += seconds
+            elif v.reads == read and recheck:
+                recheck(v)
+            return account()
+
+        v.account = delayed
+
+    def run_session(self, *frames, **kwargs):
+        self.v.messages = frames
+        self.v.session(flatten_on_expiry=True, **kwargs).run(decide)
+
+    def test_expiry_exit_requires_exclusive_control(self):
+        for args in (dict(solo=False, flatten_on_expiry=True), dict(flatten_on_expiry=1)):
+            with self.assertRaises(ValueError):
+                self.v.session(**args)
+        self.slow()
+        self.v.messages = [tick(0, -1), tick(1, 1)]
+        with self.assertRaisesRegex(Halt, "Decision too old"):
+            self.v.session().run(decide)
+        self.assertEqual(self.v.orders, [("sell", 1)])
+
+    def test_close_short_then_wait_for_fresh_ticks(self):
+        v = self.v
+        self.slow()
+        def pause():
+            v.now += 0.5
+        opening = tick(7, 0, qualifier={"bar": "2026-03-03 08:00"})
+        self.run_session(tick(0, -1), tick(1, 1), pause, tick(2, 1), tick(3, 1),
+                         tick(4, 1), pause, tick(5, 1), pause, tick(6, -1), opening)
+        self.assertEqual(v.orders, [("sell", 1), ("buy", 1), ("sell", 1), ("buy", 1)])
+        self.assertEqual(v.reads, 10)  # initial, four pairs and the discarded read
+        self.assertEqual(v.events("expired_decision")[0]["elapsed_ms"], 2341)
+        self.assertEqual([r["step"] for r in v.events("intent")], [0, 1, 6, 7])
+        exit_order = v.events("intent")[1]
+        self.assertEqual((exit_order["target"], exit_order["source"], exit_order["expiry_exit"]),
+                         (0, "fresh", True))
+        self.assertEqual(v.events("finished")[0]["last_verified_lots"], 0)
+
+    def test_long_exit_matches_existing_lots_only(self):
+        self.slow()
+        self.run_session(tick(0, 2), tick(1, -1), lot_cap=2)
+        self.assertEqual(self.v.orders, [("buy", 2), ("sell", 2)])
+        self.assertEqual(self.v.pos, 0)
+
+    def test_no_order_from_flat_or_queued_ticks(self):
+        self.slow(read=2)
+        self.run_session(tick(0, 1), tick(1, -1), tick(2, 1))
+        self.assertEqual(self.v.orders, [])
+        self.assertEqual(self.v.reads, 2)
+        self.assertEqual(len(self.v.events("expired_decision")), 1)
+
+    def test_at_deadline_regular_reversal_is_unchanged(self):
+        self.slow(seconds=2)
+        self.run_session(tick(0, -1), tick(1, 1), tick(2, 0))
+        self.assertEqual(self.v.orders, [("sell", 1), ("buy", 2), ("sell", 1)])
+        self.assertFalse(self.v.events("expired_decision"))
+
+    def test_refresh_cannot_switch_feed_identity(self):
+        self.slow(recheck=lambda v: setattr(v, "feed_account", "another"))
+        with self.assertRaisesRegex(Halt, "identity"):
+            self.run_session(tick(0, -1), tick(1, 1))
+        self.assertEqual(self.v.orders, [("sell", 1)])
+
+    def test_stale_recovery_keeps_rate_limit(self):
+        e = self.v.session(flatten_on_expiry=True)
+        self.slow(recheck=lambda v: e.actions.extend([v.now] * 5))
+        self.v.messages = [tick(0, -1), tick(1, 1)]
+        with self.assertRaisesRegex(Halt, "action budget"):
+            e.run(decide)
+        self.assertEqual(self.v.orders, [("sell", 1)])
+
+    def test_slow_check_on_exit_is_replaced_once(self):
+        self.slow(seconds=3.2)
+        self.run_session(tick(0, 1), tick(1, 0))
+        self.assertEqual(self.v.orders, [("buy", 1), ("sell", 1)])
+        self.assertEqual(self.v.reads, 6)
+
+    def test_second_stale_read_halts_without_looping(self):
+        self.slow(recheck=lambda v: setattr(v, "now", v.now+3.1))
+        with self.assertRaisesRegex(Halt, "check too old"):
+            self.run_session(tick(0, 1), tick(1, -1))
+        self.assertEqual(self.v.reads, 5)
+        self.assertEqual(self.v.orders, [("buy", 1)])
+        self.assertEqual(self.v.events("stopped")[0]["last_verified_lots"], 1)
+
+    def test_recheck_rejects_account_or_limit_changes(self):
+        for extra in (dict(bot=dict(position=0)), dict(position=-1), dict(stop=2),
+                      dict(open_orders=[{}]), dict(take_profit=3), dict(max_clip=1)):
+            self.v = Venue()
+            self.slow(recheck=lambda v: v.extra.update(extra))
+            with self.subTest(extra=extra), self.assertRaises(Halt):
+                self.run_session(tick(0, 2), tick(1, -1), lot_cap=2)
+            self.assertEqual(self.v.orders, [("buy", 2)])
+
+    def test_failed_refresh_does_not_trade(self):
+        def fail(v):
+            raise TimeoutError("PRIVATE")
+        self.slow(recheck=fail)
+        with self.assertRaises(TimeoutError):
+            self.run_session(tick(0, 1), tick(1, -1))
+        self.assertEqual(self.v.orders, [("buy", 1)])
+        self.assertNotIn("PRIVATE", str(self.v.log))
+
+    def test_expiry_during_log_cancels_reversal(self):
+        e = self.v.session(flatten_on_expiry=True)
+        original = e.record
+        def stall(kind, **fields):
+            original(kind, **fields)
+            if kind == "intent" and fields["target"] == 1:
+                self.v.now += 2.1
+        e.record = stall
+        self.v.messages = [tick(0, -1), tick(1, 1)]
+        e.run(decide)
+        self.assertEqual(self.v.orders, [("sell", 1), ("buy", 1)])
+        self.assertEqual(self.v.events("cancelled_intent"), [dict(step=1, target=1)])
+
+    def test_exit_refused_retries_zero_once(self):
+        self.slow()
+        self.v.refusals = {2}
+        self.run_session(tick(0, -1), tick(1, 1), tick(2, 1))
+        self.assertEqual(self.v.orders, [("sell", 1), ("buy", 1), ("buy", 1)])
+        self.assertEqual(self.v.pos, 0)
+
+    def test_second_refusal_stops(self):
+        self.slow()
+        self.v.refusals = {2, 3}
+        with self.assertRaisesRegex(Halt, "refused"):
+            self.run_session(tick(0, -1), tick(1, 1), tick(2, 1), tick(3, 1))
+        self.assertEqual(len(self.v.orders), 3)
+        self.assertEqual(self.v.pos, -1)
+
+    def test_ambiguous_fill_never_retried(self):
+        self.slow()
+        submit = self.v.order
+        def lose_reply(side, qty):
+            response = submit(side, qty)
+            if len(self.v.orders) == 2:
+                raise TimeoutError()
+            return response
+        self.v.order = lose_reply
+        with self.assertRaisesRegex(Halt, "Unknown order outcome"):
+            self.run_session(tick(0, -1), tick(1, 1), tick(2, 1))
+        self.assertEqual(self.v.orders, [("sell", 1), ("buy", 1)])
+        self.assertEqual(self.v.events("reconciled")[0]["position"], 0)
+
+
 class ExecutionTests(unittest.TestCase):
     def setUp(self):
         self.v = Venue()

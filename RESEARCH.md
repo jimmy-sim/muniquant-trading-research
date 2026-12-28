@@ -84,6 +84,14 @@ python3 -m mq.scoring 2.5 5 --compare 1 8 --field -2 3 --field -1 3
 
 Moving just the lower bound changes which rule wins. I use these scenarios to compare choices while the field is unknown. The [scorer](mq/scoring.py) implements page 3 of the qualifier guide. The best 11 of 14 scores count.
 
+## What if a reversal expires?
+
+Going from short one lot to long one normally takes a single two-lot buy. In round 12 my check ran past the two-second entry limit. Blocking that buy left the short open.
+
+With exclusive control I can enable `flatten_on_expiry` in the [execution module](mq/execution.py). If the signal expires before submission, I discard it. If I have a position, I check the account again and send only the quantity needed to get flat. I check the fill and position, reset the strategy on the feed gap and skip queued ticks before considering another signal.
+
+I tested the [same delay in both directions](tests/test_execution.py). A failed second check stops the runner. A confirmed refusal of an exit allows one retry. An uncertain order result never triggers another order.
+
 ## Between attempts
 
 I compare the [forecast](mq/journal.py) with actual fills, fees, position sizes and hourly equity. I separate changes in trade count, dollars traded per close, gross move, spread and fill prices. When I have the inputs, I replay the strongest alternative on the same dates. I keep those estimates separate from the platform result and record every round, including the three that may drop out of the standings.

@@ -68,7 +68,13 @@ I shorted strong positive production news, bought negative macro news and shorte
 
 I bought one lot on positive Tuesday pre-open supply disruption news and shorted two when a valid batch had none. In a replay at the same fills, the second short lot added $3,729.50. With only nine shorts, I’d want more evidence before using that size again.
 
-## Research changes through round 11
+## Challenge 12 · Daily reversal
+
+**Return +0.56% · Sharpe 1.24 · 25 trades**
+
+I bought below the average of the closes four and five days earlier and shorted above it, skipping trades when a daily move of 1% or more gave the opposite signal. A delayed account check blocked a reversal but left me short, so I closed the lot manually. I now check exits separately when a signal expires.
+
+## Research changes through round 12
 
 - I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
 - I test news signals against trading the same weekday regardless of the headline.

@@ -19,6 +19,10 @@ class Halt(RuntimeError):
     """Stop submitting. Check the actual position separately."""
 
 
+class _Expired(Halt):
+    """A local deadline passed before the client received any order."""
+
+
 def numbers(row, *names):
     return {k: row[k] for k in names if type(row.get(k)) in (float, int)
             and isfinite(row[k])}
@@ -92,15 +96,19 @@ class Execution:
     By default, require a bot position distinct from the team's position.
     Personal-key mode requires explicit exclusive control and fresh reads.
     No missing field, key error or rejection can switch between the two.
+    With exclusive control, flatten_on_expiry can drop a stale entry and
+    separately verify an exit. A stateful strategy must reset on self.gap.
     """
 
     # Local bounds, in wall seconds. Both must hold at use. One bar is 0.5s.
     MAX_READ_AGE = 3.0
     MAX_RESULT_AGE = 2.0
     MAX_DECISION_AGE = 2.0
+    BAR_SECONDS = 0.5
 
     def __init__(self, client, record, *, rejected, first, last, version,
-                 solo=False, lot_cap=1, now=monotonic, rolling=False, account_only=False):
+                 solo=False, lot_cap=1, now=monotonic, rolling=False, account_only=False,
+                 flatten_on_expiry=False):
         if type(lot_cap) is not int or not 1 <= lot_cap <= 20 or first > last:
             raise ValueError("Invalid position cap or session dates")
         self.client, self.record, self.now = client, record, now
@@ -108,6 +116,11 @@ class Execution:
             raise ValueError("Rolling reads require explicit sole control")
         if type(account_only) is not bool or (account_only and (solo is not True or rolling)):
             raise ValueError("Personal access requires sole control and fresh checks")
+        if type(flatten_on_expiry) is not bool or (flatten_on_expiry and solo is not True):
+            raise ValueError("Expiry exits require explicit sole control")
+        self.flatten_on_expiry = flatten_on_expiry
+        self.drain_since = None
+        self.drain_through = -1
         self.account_only = account_only
         self.rolling, self.read_lead = rolling, 0
         self.rejected, self.solo, self.lot_cap = rejected, solo, lot_cap
@@ -203,15 +216,14 @@ class Execution:
                 raise Halt("Insufficient equity")
         now = self.now()
         if now - check.start > self.MAX_READ_AGE or now - check.end > self.MAX_RESULT_AGE:
-            raise Halt("Account check too old")
+            raise _Expired("Account check too old")
         if target and now - received > self.MAX_DECISION_AGE:
-            raise Halt("Decision too old for entry")
+            raise _Expired("Decision too old for entry")
         if len(self.actions) == 5 and now - self.actions[0] <= 1:
             raise Halt("Order action budget exhausted")
 
-    def _submit(self, tick, bar, target, received):
+    def _prepare(self, tick, target, received, check, source, expired):
         step = tick["step"]
-        check, source, expired = self._before(step, bar)
         self._guard(tick, target, check, received)
         delta = target - self.lots
         side, qty = ("buy" if delta > 0 else "sell"), abs(delta)
@@ -220,7 +232,39 @@ class Execution:
                     age_ms=ms(self.now() - check.end), **check.fields, **expired,
                     **({"lead": self.read_lead} if self.rolling else {}))
         # Include local decision and journal time in the submit measurement.
-        self._guard(tick, target, check, received)
+        try:
+            self._guard(tick, target, check, received)
+        except _Expired:
+            self.record("cancelled_intent", step=step, target=target)
+            raise
+        return side, qty
+
+    def _drain(self, step, received):
+        self.gap = True
+        self.drain_since = self.now()
+        elapsed = self.drain_since - received
+        self.drain_through = max(self.drain_through, step + int(elapsed / self.BAR_SECONDS))
+
+    def _submit(self, tick, bar, target, received):
+        step = tick["step"]
+        check, source, expired = self._before(step, bar)
+        try:
+            side, qty = self._prepare(tick, target, received, check, source, expired)
+        except _Expired:
+            # Only an unsent decision may be replaced. Never catch an order,
+            # reconciliation, authentication or position error here.
+            if not self.flatten_on_expiry:
+                raise
+            self.record("expired_decision", step=step, discarded=target, lots=self.lots,
+                        elapsed_ms=ms(self.now() - received), read_ms=ms(check.end - check.start))
+            self._drain(step, received)
+            if not self.lots:
+                return
+            # One new synchronous read. A second expiry is a hard stop.
+            target = 0
+            self.read_lead = 0
+            fresh = self._read().verify(self.lots)
+            side, qty = self._prepare(tick, target, received, fresh, "fresh", {"expiry_exit": True})
         sent = self.now()
         self.actions.append(sent)
         refused = False
@@ -246,6 +290,8 @@ class Execution:
         after = self._read()
         self.record("confirmed", step=step, target=target, throttled=self.client.throttled,
                     total_ms=ms(after.end - received), **after.fields)
+        if self.drain_since is not None:
+            self._drain(step, received)
         if refused:
             after.verify(self.lots)
             if target == 0 and not self.retry_exit:
@@ -287,6 +333,13 @@ class Execution:
                 self.gap = True
                 self._discard()
         self.last_step, self.last_bar = step, bar
+        if self.drain_since is not None:
+            # Queued ticks can appear brand new immediately after a slow
+            # request. Skip at least the elapsed bars and wait for a pause
+            # of half a bar before allowing the following tick to trade.
+            self.gap = True
+            paced = received - self.drain_since >= self.BAR_SECONDS / 2
+            self.drain_since = None if paced and step >= self.drain_through else received
         if self.pending and self.pending.job.done():
             self.pending.job.result().verify(self.lots)
 
@@ -306,6 +359,9 @@ class Execution:
             if target != self.lots:
                 self._submit(msg, bar, target, received)
                 return
+
+        if self.drain_since is not None:
+            return
 
         if self.pending and self.pending.step <= step:
             self._discard()
@@ -328,6 +384,7 @@ class Execution:
         try:
             initial = self._read().verify(0)
             self.record("initial", version=self.version, early=plan is not None,
+                        flatten_on_expiry=self.flatten_on_expiry,
                         lot_cap=self.lot_cap, scope="team" if self.account_only else "bot",
                         **initial.fields)
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -362,5 +419,6 @@ class Execution:
                         self._tick(msg, decide, plan, pool)
             raise Halt("Feed ended without finish")
         except (Exception, KeyboardInterrupt) as exc:
-            self.record("stopped", error=type(exc).__name__)
+            self.record("stopped", error=type(exc).__name__, last_verified_lots=self.lots,
+                        step=self.last_step)
             raise
