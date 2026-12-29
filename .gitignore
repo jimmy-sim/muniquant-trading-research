@@ -29,6 +29,7 @@
 !/mq/robustness.py
 !/mq/concentration.py
 !/mq/cutoff.py
+!/mq/boundaries.py
 !/mq/incremental.py
 !/mq/explicit.py
 !/mq/shortlist.py
@@ -50,6 +51,7 @@
 !/tests/test_robustness.py
 !/tests/test_concentration.py
 !/tests/test_cutoff.py
+!/tests/test_boundaries.py
 !/tests/test_incremental.py
 !/tests/test_explicit.py
 !/tests/test_shortlist.py

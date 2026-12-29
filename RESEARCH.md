@@ -90,6 +90,8 @@ Moving just the lower bound changes which rule wins. I use these scenarios to co
 
 Once I have eleven scores, a new 70 helps by 10 points if my 11th score is 60. I [calculate that improvement](mq/cutoff.py) for each timing draw before averaging over the two validation blocks. I keep field assumptions separate and try hypothetical cutoffs of 40, 60 and 80. I reassess after each attempt because the cutoff can move. Equal points can still affect the return tiebreak.
 
+I also [move the start date](mq/boundaries.py) through both validation blocks. When I replayed round 13, the price rule closed 10 and 9 trades in the two blocks but only 7 in one shifted window. The combined rule closed at least 9 in every window. I use the 171 overlapping starts to spot fragile choices and keep the two original blocks for the validation average.
+
 ## What if a reversal expires?
 
 Going from short one lot to long one normally takes a single two-lot buy. In round 12 my check ran past the two-second entry limit. Blocking that buy left the short open.
