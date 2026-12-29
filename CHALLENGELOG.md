@@ -76,9 +76,9 @@ I bought below the average of the closes four and five days earlier and shorted 
 
 ## Challenge 13 · Tuesday news and four-day reversals
 
-**Local estimate · Return +2.10% · Sharpe 4.56 · 14 trades** (platform confirmation pending)
+**Return +2.10% · Sharpe 4.56 · 14 trades**
 
-I bought two lots on Tuesdays when both news windows arrived and there was no positive geopolitical headline after Monday’s close. Otherwise I traded one lot against four straight daily moves. At the same fill prices, the second lot added $8,985.75 across seven trades.
+I bought two lots on Tuesdays when both news windows arrived and there was no positive geopolitical headline after Monday’s close. Otherwise I traded one lot against four straight daily moves. In a replay at the same fill prices, the second lot added $8,985.75 across seven trades.
 
 ## Research changes through round 13
 
