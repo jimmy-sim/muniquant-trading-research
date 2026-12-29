@@ -74,10 +74,17 @@ I bought one lot on positive Tuesday pre-open supply disruption news and shorted
 
 I bought below the average of the closes four and five days earlier and shorted above it, skipping trades when a daily move of 1% or more gave the opposite signal. A delayed account check blocked a reversal but left me short, so I closed the lot manually. I now check exits separately when a signal expires.
 
-## Research changes through round 12
+## Challenge 13 · Tuesday news and four-day reversals
+
+**Local estimate · Return +2.10% · Sharpe 4.56 · 14 trades** (platform confirmation pending)
+
+I bought two lots on Tuesdays when both news windows arrived and there was no positive geopolitical headline after Monday’s close. Otherwise I traded one lot against four straight daily moves. At the same fill prices, the second lot added $8,985.75 across seven trades.
+
+## Research changes through round 13
 
 - I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
 - I test news signals against trading the same weekday regardless of the headline.
+- I replay a missed or false signal to check whether I still close eight trades.
 - I compare the strongest weekday signal with one from a different news category.
 - I replay orders with measured delays and check how much the timing changes my choice.
 - I compare custom rules with the full set I tested and check how each fares without its best week.

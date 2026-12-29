@@ -27,7 +27,7 @@ I split the data in time order. Each later block has the same length as the live
 | Does a filter help? | [Replay the skipped trades](mq/filters.py) and remove the largest loss the filter avoided. |
 | Is the extra size worth it? | [Cap the position at one lot](mq/fills.py). Compare at identical fills, then let the smaller position change the order schedule. |
 
-A missing headline can reverse a signal based on silence. I skip incomplete batches and check whether a rule that needs an explicit headline works as well.
+A missing headline can reverse a signal based on silence. I skip the news signal when a batch fails validation. I also [change one scheduled decision at a time](mq/signal_stress.py) to see how much a missed or false signal could cost. I keep repeated targets in the schedule so a missed entry can still happen at the next decision. If later decisions depend on the position, I rerun the strategy instead.
 
 ### Fresh checks across strategy types
 

@@ -25,6 +25,7 @@
 !/mq/selection.py
 !/mq/stability.py
 !/mq/attribution.py
+!/mq/signal_stress.py
 !/mq/robustness.py
 !/mq/concentration.py
 !/mq/cutoff.py
@@ -45,6 +46,7 @@
 !/tests/test_opening.py
 !/tests/test_stability.py
 !/tests/test_attribution.py
+!/tests/test_signal_stress.py
 !/tests/test_robustness.py
 !/tests/test_concentration.py
 !/tests/test_cutoff.py
