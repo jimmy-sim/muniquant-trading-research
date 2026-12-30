@@ -80,7 +80,13 @@ I bought below the average of the closes four and five days earlier and shorted 
 
 I bought two lots on Tuesdays when both news windows arrived and there was no positive geopolitical headline after Monday’s close. Otherwise I traded one lot against four straight daily moves. In a replay at the same fill prices, the second lot added $8,985.75 across seven trades.
 
-## Research changes through round 13
+## Challenge 14 · Weekdays and inventory news
+
+**Return +0.80% · Sharpe 2.74 · 87 trades**
+
+I went long for Friday and short for Monday. A single morning inventory report could change my direction until the evening. In matched replays, inventory alone earned less but had a higher median Sharpe than my combined rule (3.77 vs. 3.10).
+
+## Research changes through round 14
 
 - I now compare each rule with a one-lot version and check whether it still makes money without its best trade.
 - I test news signals against trading the same weekday regardless of the headline.
@@ -89,3 +95,4 @@ I bought two lots on Tuesdays when both news windows arrived and there was no po
 - I replay orders with measured delays and check how much the timing changes my choice.
 - I compare custom rules with the full set I tested and check how each fares without its best week.
 - I keep a forecast and a post-round review for every attempt.
+- I check my completed trade count against the fills. A reversal closes one trade, while adding to the same position closes none.

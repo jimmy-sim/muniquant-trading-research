@@ -103,3 +103,9 @@ I tested the [same delay in both directions](tests/test_execution.py). A failed 
 ## Between attempts
 
 I compare the [forecast](mq/journal.py) with actual fills, fees, position sizes and hourly equity. I separate changes in trade count, dollars traded per close, gross move, spread and fill prices. When I have the inputs, I replay the strongest alternative on the same dates. I keep those estimates separate from the platform result and record every round, including the three that may drop out of the standings.
+
+## What if a fill falls outside the model?
+
+My original delay samples covered zero to three bars. In the last round, two fills matched quotes four bars later. I kept the original forecast and added a [paired replay](mq/delay_audit.py) for completed rounds. I run the same draws twice, first with each measured delay and then with delays capped at three bars. I preserve the time to confirm each order in both runs. A unique quote match gives an estimated fill time. I count ambiguous matches separately.
+
+I can reproduce the comparison on [artificial fills](tests/test_delay_audit.py) with `python3 -m unittest discover -s tests -p test_delay_audit.py`.

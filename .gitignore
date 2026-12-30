@@ -34,8 +34,12 @@
 !/mq/explicit.py
 !/mq/shortlist.py
 !/mq/observations.py
+!/mq/results.py
+!/mq/delay_audit.py
 !/tests/
 !/tests/test_scoring.py
+!/tests/test_results.py
+!/tests/test_delay_audit.py
 !/tests/test_replay.py
 !/tests/test_journal.py
 !/tests/test_execution.py
